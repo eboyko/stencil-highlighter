@@ -27,7 +27,8 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 	const count = signal(0);
 	const backdrop = signal<UiNode | undefined>(undefined);
 	let generation = 0;
-	let widgetVersion = 0;
+	/** The latest widget root the dock built. */
+	let mounted: UiNode | undefined;
 	const titles = { names: new Map<number, string>(), live: new Set<string>() };
 	let active: Dialog | undefined;
 
@@ -112,17 +113,13 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 					return pi.sendUserMessage(message, { deliverAs: ctx.isIdle() ? "steer" : "followUp" });
 				};
 
-				const changed = () => {
-					if (generation === epoch) refresh();
-				};
-
 				await ctx.ui.custom<void>(
 					(_ui, _theme, _keys, done) => {
 						const collection = collectionView({
 							store: storage(),
 							session,
 							send,
-							changed,
+							changed: refresh,
 							done,
 							cwd: ctx.cwd,
 							titles,
@@ -146,7 +143,7 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 				active = undefined;
 				backdrop.set(undefined);
 			}
-			if (generation === epoch) refresh();
+			refresh();
 		}
 	}
 
@@ -173,7 +170,7 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 		}
 	};
 
-	function button(ctx: ExtensionContext, version: number) {
+	function button(ctx: ExtensionContext) {
 		const control = new UiNode("button", {
 			key: "omp-comments",
 			role: "omp.btn",
@@ -189,11 +186,13 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 		});
 
 		const root = new UiNode("row", { justify: "end", children: [control, backdrop] });
+		mounted = root;
 		root.onDispose(() => {
 			// OMP clears widgets before dispatching switch vetoes. An earlier veto can skip
 			// our before-switch handler entirely, so recover from the widget's own lifetime.
+			// A dock render also disposes the root, but it builds the replacement in the same pass.
 			queueMicrotask(() => {
-				if (context !== ctx || widgetVersion !== version) return;
+				if (context !== ctx || mounted !== root) return;
 				cancel();
 				mountWidget(ctx);
 			});
@@ -202,8 +201,7 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 	}
 
 	function mountWidget(ctx: ExtensionContext): void {
-		const version = ++widgetVersion;
-		ctx.ui.setWidget("omp-comments", () => button(ctx, version), { placement: "belowEditor" });
+		ctx.ui.setWidget("omp-comments", () => button(ctx), { placement: "belowEditor" });
 	}
 
 	const sessionChanged = (_event: unknown, ctx: ExtensionContext) => {

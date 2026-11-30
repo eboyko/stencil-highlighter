@@ -9,6 +9,7 @@ import type {
 	ExtensionCustomOptions,
 	ExtensionTheme,
 	ExtensionUiHost,
+	ExtensionWidgetContent,
 	ExtensionWidgetOptions,
 } from "@oh-my-pi/pi-coding-agent";
 import type { Accessor, Surface, UiNode } from "@oh-my-pi/pi-tui";
@@ -58,6 +59,7 @@ const keys = KeybindingsManager.inMemory();
 type Dialog = { root: UiNode; focused: UiNode; closed: boolean };
 type Sent = { content: string; deliverAs: unknown };
 type Widget = {
+	content: ExtensionWidgetContent;
 	nodes: Accessor<readonly UiNode[]>;
 	placement: ExtensionWidgetOptions["placement"];
 	dispose: () => void;
@@ -166,6 +168,7 @@ async function omp(order: readonly string[]) {
 			createRoot(dispose => {
 				const output = typeof content === "function" ? content(uiHost, theme) : content;
 				widgets.set(key, {
+					content,
 					nodes: resolveChildren(output),
 					placement: options?.placement ?? "aboveEditor",
 					dispose,
@@ -240,6 +243,11 @@ async function omp(order: readonly string[]) {
 		await settle();
 	};
 
+	// A dock render, such as the one showing a queued message, rebuilds every widget in place.
+	const render = () => {
+		for (const [key, { content, placement }] of widgets) ui.setWidget(key, content, { placement });
+	};
+
 	const switchSession = async () => {
 		// Extension command actions clear the dock BEFORE AgentSession asks hooks to veto.
 		clearWidgets();
@@ -262,6 +270,7 @@ async function omp(order: readonly string[]) {
 		notices,
 		dock,
 		trigger,
+		render,
 		command,
 		beforeSwitch,
 		latest: () => {
@@ -533,6 +542,19 @@ describe("delivery", () => {
 		host.admit();
 		await settle();
 		expect(host.sent.map(message => message.deliverAs)).toEqual(["steer", "followUp"]);
+	});
+
+	test("a send admitted across a dock render closes the collection and empties the count", async () => {
+		const { host, dialog } = await collect([{ kind: "terminal" }, { kind: "chat" }]);
+		click(dialog.root, "comments.send");
+		await settle();
+		host.render();
+		await settle();
+		expect(dialog.closed).toBe(false);
+		host.admit();
+		await settle();
+		expect(dialog.closed).toBe(true);
+		expect(role(host.dock(), "omp.btn").props()).toMatchObject({ text: "0" });
 	});
 
 	test("a rejected send shows an error in the open collection and keeps every comment", async () => {

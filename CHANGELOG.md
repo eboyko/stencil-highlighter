@@ -10,6 +10,10 @@ This project follows Semantic Versioning. The OMP package and the Tern plugin al
 
 ## [Unreleased]
 
+### Fixed
+
+- Emptied the Comments count as soon as OMP accepts a sent batch, and kept the Comments dialog open while OMP redraws the controls below the editor.
+
 ## [0.3.0] - 2026-11-26
 
 ### Changed
