@@ -1,6 +1,6 @@
 # Stencil Highlighter
 
-Stencil Highlighter collects comments on text selected in Tern and sends them to an OMP agent as one message. It is one feature in two parts. Both parts share version 0.3.0.
+Stencil Highlighter collects comments on text selected in Tern and sends them to an OMP agent as one message. It is one feature in two parts. Both parts share version 0.4.3.
 
 | Part               | Directory | Install on                              | Responsibility                                                       |
 | ------------------ | --------- | --------------------------------------- | -------------------------------------------------------------------- |
