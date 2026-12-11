@@ -10,55 +10,24 @@ This project follows Semantic Versioning. The OMP package and the Tern plugin al
 
 ## [Unreleased]
 
-## [0.4.3] - 2026-12-12
-
-### Fixed
-
-- Accept Alt with Cyrillic small es as well as the physical C key. On macOS, set Option as Alt to Left or Both for Russian layouts.
-
-## [0.4.2] - 2026-12-12
-
-### Fixed
-
-- Kept the quote border visible around all four corners in the comment editor.
-
-## [0.4.1] - 2026-12-12
-
-### Changed
-
-- Aligned the quote with the comment field and set it in smaller 11px type with 150% line spacing.
-
 ## [0.4.0] - 2026-12-12
 
 ### Changed
 
-- Matched the editor header and buttons to Comments. Choose Done or press Esc to return to the list without sending.
-- Set quotes in 12px type with 120% line spacing. File and Git snippets without a language hint now use the file extension for syntax highlighting.
-
-## [0.3.4] - 2026-12-12
-
-### Changed
-
-- Edit comments in a centered popup the width of Comments instead of filling the pane.
-
-## [0.3.3] - 2026-12-12
+- Edit comments in a centered popup the same width as Comments. Choose Done or press Esc to return to the list without sending.
+- Read quotes in a separate frame aligned with the comment field, with 11px text and 150% line spacing. File and Git snippets without a language hint use the file extension for syntax highlighting.
+- Updated the development SDK to OMP 19.5.1. The minimum supported OMP version remains 19.2.0.
 
 ### Fixed
 
-- Extended selection highlights and click targets across each column in Comments, even for short source names.
+- Keep the Comments dialog and unsaved text open when OMP redraws controls during a reply or a session switch is cancelled.
+- Reset the Comments count as soon as OMP accepts a batch.
+- Keep long comments and source names inside their columns. Selection highlights and click targets span the full column width.
+- Accept Alt with Cyrillic small es as well as the physical C key. On macOS, set Option as Alt to Left or Both for Russian layouts.
 
-## [0.3.2] - 2026-12-12
+### Security
 
-### Fixed
-
-- Kept the comment field and unsaved text open across dock redraws during agent replies and cancelled session switches.
-
-## [0.3.1] - 2026-12-12
-
-### Fixed
-
-- Emptied the Comments count as soon as OMP accepts a sent batch, and kept the Comments dialog open while OMP redraws the controls below the editor.
-- Kept long comments and source names inside their columns in the Comments dialog.
+- Updated the development dependencies to address memory exhaustion in ws and Zod.
 
 ## [0.3.0] - 2026-11-26
 
