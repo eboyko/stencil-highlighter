@@ -1,0 +1,8 @@
+[tools]
+ruby = "3.4.8"
+"gem:overcommit" = "0.69.0"
+gitleaks = "8.30.1"
+shellcheck = "0.11.0"
+bun = "1.4.5"
+luau = "0.749"
+stylua = "2.6.0"

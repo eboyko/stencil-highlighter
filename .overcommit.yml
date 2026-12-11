@@ -1,0 +1,56 @@
+CommitMsg:
+    EmptyMessage:
+        enabled: true
+    CapitalizedSubject:
+        enabled: true
+    SingleLineSubject:
+        enabled: true
+    TrailingPeriod:
+        enabled: true
+    TextWidth:
+        enabled: true
+        max_subject_width: 80
+        max_body_width: 80
+    RussianNovel:
+        enabled: true
+
+PreCommit:
+    AuthorEmail:
+        enabled: true
+    AuthorName:
+        enabled: true
+    BrokenSymlinks:
+        enabled: true
+    CaseConflicts:
+        enabled: true
+    LineEndings:
+        enabled: true
+    JsonSyntax:
+        enabled: true
+    YamlSyntax:
+        enabled: true
+    ShellCheck:
+        enabled: true
+    GitLeaks:
+        enabled: true
+        command: [gitleaks, git, --staged, --redact, --no-banner]
+    Biome:
+        enabled: true
+        command: [bun, run, lint]
+    TypeScript:
+        enabled: true
+        command: [bun, run, typecheck]
+    StyLua:
+        enabled: true
+        command: [stylua, --config-path, stylua.toml, --check, tern]
+
+PrePush:
+    ExtensionTests:
+        enabled: true
+        command: [sh, -c, "bun test"]
+    WindowTests:
+        enabled: true
+        command: [sh, -c, "cd tern && luau selection-source.test.luau && luau file-selection.test.luau"]
+    DependencyAudit:
+        enabled: true
+        command: [sh, -c, "bun audit"]
