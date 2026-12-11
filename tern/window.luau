@@ -520,8 +520,14 @@ end
 tern.timer(0, watchTitles)
 
 -- Module-level registration also runs when the plugin is reloaded in an existing window.
--- A user/preset binding can take Alt+C; the palette command remains available.
-tern.command({ id = "capture", title = "Comment on selection", keys = { "alt+key_c" }, run = run })
+-- Some keyboard events report only the layout character. U+0441 is Cyrillic small es.
+tern.command({
+	id = "capture",
+	title = "Comment on selection",
+	keys = { "alt+key_c", "alt+\u{0441}" },
+	run = run,
+})
+
 tern.on("focus", function(ev: FocusEvent, cx: WindowCx)
 	rememberFocus(cx, ev.pane, ev.tab)
 end)

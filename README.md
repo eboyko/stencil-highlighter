@@ -248,7 +248,9 @@ Outside Tern, the same editor and lists render in the terminal with keyboard con
 
 ## Keyboard
 
-The capture shortcut uses Alt and the physical C key (`alt+key_c` in Tern), regardless of the active keyboard layout. OMP has no separate chat-capture shortcut. To change the shortcut, bind the capture command to another chord in Tern's keyboard settings. A user binding or keymap preset can take the default chord, and the command palette entry stays available.
+Press Alt and the physical C key. The shortcut also accepts Cyrillic small es. On macOS, if Option types a character on a Russian layout, choose Settings › Keyboard › Option as Alt › Left. Use left Option for shortcuts and right Option for special characters. This setting affects all shortcuts in Tern.
+
+OMP has no separate chat-capture shortcut. To change the shortcut, bind the capture command to another chord in Tern's keyboard settings. A user binding or keymap preset can take the default chord, and the command palette entry stays available.
 
 | Item             | Value                                |
 | ---------------- | ------------------------------------ |
