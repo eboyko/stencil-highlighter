@@ -477,6 +477,7 @@ The stylesheet styles parts of Tern's markup that the Tern docs mark as inner an
 .sf-item-label
 .sf-item-detail
 .sf-item-value
+.sf-list
 .sf-list-empty
 .sf-code-lines
 .sf-code-body

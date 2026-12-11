@@ -68,6 +68,11 @@
 	transform: translateY(0.5px);
 }
 
+/* Keep selection backgrounds and hit targets aligned with both column edges. */
+[data-role='omp.overlay.comments'] .sf-list {
+	width: 100%;
+}
+
 /* One shared content edge; the full-width footer rule keeps its own breathing room. */
 .sf-overlay[data-role='omp.overlay.comments'] {
 	--stencil-highlighter-collection-inset: 16px;
