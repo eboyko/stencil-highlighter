@@ -148,7 +148,6 @@ async function omp(order: readonly string[]) {
 	const dialogs: Dialog[] = [];
 	const notices: string[] = [];
 	const widgets = new Map<string, Widget>();
-	const beforeSwitch: string[] = [];
 	const clearWidgets = () => {
 		const mounted = [...widgets.values()];
 		widgets.clear();
@@ -224,7 +223,6 @@ async function omp(order: readonly string[]) {
 	const emit = async (name: string) => {
 		for (const extension of extensions) {
 			for (const handler of extension.handlers.get(name) ?? []) {
-				if (name === "session_before_switch") beforeSwitch.push(extension.path);
 				const result = await handler({ type: name, reason: "resume" }, ctx);
 				// The host stops before-switch dispatch at the first veto.
 				if (name !== "session_before_switch" || !result || typeof result !== "object") continue;
@@ -272,7 +270,7 @@ async function omp(order: readonly string[]) {
 		trigger,
 		render,
 		command,
-		beforeSwitch,
+		clearWidgets,
 		latest: () => {
 			const latest = dialogs.at(-1);
 			if (!latest || latest.closed) throw new Error("Expected an open dialog");
@@ -388,15 +386,14 @@ describe("composer widgets", () => {
 			const host = await omp(order);
 			const original = host.session();
 			await host.trigger("comments.add", record());
-			const abandoned = host.latest();
-			replaceText(abandoned.root, "not submitted");
+			const draft = host.latest();
+			replaceText(draft.root, "not submitted");
 			await host.command("neighbor-switch", "cancel");
 			expect(host.session()).toBe(original);
-			expect(abandoned.closed).toBe(true);
-			// An earlier veto must really skip our listener; a later veto must reach it.
-			expect(host.beforeSwitch).toEqual(
-				(order[0] === NEIGHBOR ? [NEIGHBOR] : order).map(path => resolve(import.meta.dir, path)),
-			);
+			expect(draft.closed).toBe(false);
+			expect(field(draft.root).props()).toMatchObject({ text: "not submitted" });
+			press(draft, "escape");
+			await settle();
 			const nodes = descendants(host.dock());
 			expect(nodes.filter(node => node.key() === "omp-comments")).toHaveLength(1);
 			expect(nodes.filter(node => node.key() === "neighbor")).toHaveLength(1);
@@ -443,6 +440,34 @@ describe("composer widgets", () => {
 });
 
 describe("dialog state", () => {
+	test("typing continues across a delayed dock rebuild while the agent is busy", async () => {
+		const host = await omp([EXTENSION]);
+		host.busy();
+		const capture = record();
+		await host.trigger("comments.add", capture);
+		const dialog = host.latest();
+		const term = createTestTerminal(() => ({ layer: dialog.root }), { columns: 120, rows: 40 });
+
+		try {
+			term.focus(dialog.focused);
+			term.type("before");
+			host.clearWidgets();
+			await settle();
+			expect(dialog.closed).toBe(false);
+			expect(term.screen().join("\n")).toContain("before");
+			expect(host.notes()).toEqual([]);
+			term.type(" after");
+			term.press("enter");
+			await settle();
+			expect(dialog.closed).toBe(true);
+			expect(host.notes()).toMatchObject([{ capture: JSON.parse(capture), comment: "before after" }]);
+			expect(host.sent).toEqual([]);
+		} finally {
+			term.dispose();
+			await host.shutdown();
+		}
+	});
+
 	test("a session switch cancels an open field without saving or blocking the next capture", async () => {
 		const host = await omp([EXTENSION]);
 		const original = host.session();

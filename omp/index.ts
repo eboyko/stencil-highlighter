@@ -188,12 +188,10 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 		const root = new UiNode("row", { justify: "end", children: [control, backdrop] });
 		mounted = root;
 		root.onDispose(() => {
-			// OMP clears widgets before dispatching switch vetoes. An earlier veto can skip
-			// our before-switch handler entirely, so recover from the widget's own lifetime.
-			// A dock render also disposes the root, but it builds the replacement in the same pass.
+			// A redraw can retire the dock before its replacement exists. Restore only the
+			// button here; the dialog belongs to the session, not to this widget.
 			queueMicrotask(() => {
 				if (context !== ctx || mounted !== root) return;
-				cancel();
 				mountWidget(ctx);
 			});
 		});
@@ -215,10 +213,6 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 	pi.registerCommand("comments", {
 		description: "Review, edit and send comments",
 		handler: async (_args, ctx) => open(ctx),
-	});
-
-	pi.on("session_before_switch", (_event, ctx) => {
-		if (ctx.agent.kind === "main") cancel();
 	});
 
 	pi.on("session_start", sessionChanged);

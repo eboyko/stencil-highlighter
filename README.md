@@ -136,6 +136,8 @@ A session without the OMP extension produces an error, never a success notificat
 
 A capture opens a separate centered field. The field is an untitled overlay that contains only the comment placeholder. Saving creates a comment only from nonblank input. Cancelling, blank input or a session transition leave no comment. The composer draft stays unchanged, and only the comment count increases.
 
+You can keep typing while the agent replies. Redrawing the controls below the editor or cancelling a session switch leaves the comment field open with your draft intact.
+
 | Item         | Value                               |
 | ------------ | ----------------------------------- |
 | Overlay role | `stencil-highlighter.comment-input` |
