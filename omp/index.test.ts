@@ -661,27 +661,26 @@ describe("native sheet ids", () => {
 			expect(comments()).toEqual(["comment 0"]);
 		}));
 
-	test("detail stays in the session layer with its quote before the focused editor and an addressable footer", () =>
-		withNativeCollection(({ surface, native, dialog }) => {
+	test("detail keeps the quote before the focused editor and Done returns without sending", () =>
+		withNativeCollection(({ surface, native, dialog, comments }) => {
 			native.reconcile();
 			click(dialog.root, "comments.edit");
 			const { ops } = native.reconcile();
 			const sheet = role(surface.layer(), "omp.overlay.comments-detail");
 			const fields = role([sheet], "stencil-highlighter.detail.fields");
-			const foot = role([sheet], "stencil-highlighter.detail.footer");
 			expect(sheet).toBe(surface.layer()[0]);
-			expect(ops).toContainEqual([
-				"set",
-				wireId(native, sheet),
-				expect.objectContaining({ size: "full", foot: wireId(native, foot) }),
-			]);
-			expect(sheet.props()).toMatchObject({ size: "full", modal: true });
+			expect(sheet.props()).toMatchObject({ anchor: "center", size: "lg", modal: true });
 			expect(sheet.props()).not.toHaveProperty("page");
-			expect(fields.children().map(child => child.props().role)).toEqual([
-				"stencil-highlighter.detail.source",
-				"omp.field",
-			]);
+			const content = descendants([fields]);
+			expect(content.indexOf(role([fields], "stencil-highlighter.detail.source"))).toBeLessThan(
+				content.indexOf(field(sheet)),
+			);
 			expect(ops).toContainEqual(["focus", wireId(native, field(sheet))]);
 			expect(native.idOf(role(surface.dock(), "omp.btn"))).toBeDefined();
+			replaceText(sheet, "edited");
+			click(sheet, "comments.back");
+			expect(dialog.closed).toBe(false);
+			expect(role(surface.layer(), "omp.overlay.comments")).toBe(sheet);
+			expect(comments()).toEqual(["edited"]);
 		}));
 });

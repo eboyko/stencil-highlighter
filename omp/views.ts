@@ -454,6 +454,23 @@ function buildCollection(
 			);
 		},
 	});
+	const actions = (detail: boolean) =>
+		node("row", {
+			key: "actions",
+			role: "omp.actions",
+			gap: "sm",
+			align: "center",
+			children: [
+				button("comments.delete", "Delete", undefined, "error"),
+				!detail && button("comments.edit", "Edit", ["enter"]),
+				node("spacer", { grow: 1 }),
+				!detail && button("close", "Close"),
+				detail
+					? button("comments.back", "Done", undefined, "accent")
+					: button("comments.send", "Send all", ["ctrl", "enter"], "accent"),
+			],
+		});
+
 	const collection = [
 		node("row", {
 			gap: "md",
@@ -465,19 +482,7 @@ function buildCollection(
 			],
 		}),
 		errorText,
-		node("row", {
-			key: "actions",
-			role: "omp.actions",
-			gap: "sm",
-			align: "center",
-			children: [
-				button("comments.delete", "Delete", undefined, "error"),
-				button("comments.edit", "Edit", ["enter"]),
-				node("spacer", { grow: 1 }),
-				button("close", "Close"),
-				button("comments.send", "Send all", ["ctrl", "enter"], "accent"),
-			],
-		}),
+		actions(false),
 		() =>
 			!nativeRendering() &&
 			node("text", { text: "↑/↓ select · Enter edit · Ctrl+Enter send all · Esc close", wrap: "word" }),
@@ -486,6 +491,8 @@ function buildCollection(
 		const { capture } = note;
 		const { source } = capture;
 		const quote = quoteContext(capture);
+		const file = source.kind === "file" || source.kind === "git" ? source : undefined;
+		const lang = file?.lang || file?.path.match(/\.([\w+-]+)$/)?.[1];
 		const facts = [
 			source.kind === "file" && source.dirty && "Unsaved file",
 			source.kind === "file" && source.host,
@@ -497,38 +504,24 @@ function buildCollection(
 		return node("col", {
 			gap: "lg",
 			children: [
-				node("row", {
-					role: "stencil-highlighter.detail.header",
-					gap: "sm",
-					align: "center",
-					children: [
-						node("text", {
-							grow: 1,
-							text: () => title(note, !nativeRendering()),
-							title: () => title(note, true),
-						}),
-						node("kbd", {
-							keys: ["escape"],
-							actions: { click: "comments.back" },
-							aria: "Back to list",
-							title: "Back to list (Esc)",
-						}),
-					],
-				}),
 				facts && node("text", { text: display(facts), tone: "muted" }),
 				node("col", {
 					role: "stencil-highlighter.detail.fields",
 					gap: "lg",
 					children: [
-						node("code", {
-							role: "stencil-highlighter.detail.source",
-							text: display(quote.text),
-							start: quote.start,
-							marks: quote.kind === "context" ? quote.marks : undefined,
-							lang: source.kind === "file" || source.kind === "git" ? source.lang : undefined,
-							numbers: source.kind === "file" && !!source.lines,
-							wrap: true,
-							preview: { lines: 8 },
+						node("card", {
+							inset: true,
+							tone: "info",
+							children: node("code", {
+								role: "stencil-highlighter.detail.source",
+								text: display(quote.text),
+								start: quote.start,
+								marks: quote.kind === "context" ? quote.marks : undefined,
+								lang,
+								numbers: source.kind === "file" && !!source.lines,
+								wrap: true,
+								preview: { lines: 8 },
+							}),
 						}),
 						node("col", { role: "omp.field", children: field.editor }),
 					],
@@ -544,54 +537,45 @@ function buildCollection(
 		key: "collection-close",
 		keys: ["escape"],
 		actions: { click: "close" },
-		aria: "Close comments",
-		title: "Close (Esc)",
+		aria: () => (editing() ? "Back to list" : "Close comments"),
+		title: () => (editing() ? "Back to list (Esc)" : "Close (Esc)"),
 	});
-	const foot = node("row", {
-		key: "foot",
-		role: "stencil-highlighter.detail.footer",
-		gap: "lg",
-		align: "center",
-		children: [
-			node("spacer", { grow: 1 }),
-			node("row", {
-				gap: "sm",
-				align: "center",
-				actions: { click: "comments.delete" },
-				aria: "Delete comment",
-				children: [node("kbd", { keys: ["ctrl", "d"] }), node("text", { text: "delete", tone: "error" })],
-			}),
-		],
-	});
-	// The first child is the host's keyboard focus. Keep it mounted as the list gives way to a detail;
-	// native focus follows its first editor. Tern's end and foot expect absolute wire node IDs.
+	const detailActions = actions(true);
+
+	// Keep the host's keyboard focus mounted when the list gives way to the editor.
 	const body = node("col", {
 		key: "body",
-		gap: () => (editing() ? undefined : "md"),
+		gap: "md",
 		children: () => {
 			const note = editing() && current();
-			return note ? detail(note) : collection;
+			return note ? [detail(note), detailActions] : collection;
 		},
 	});
 	const sheet = {
 		key,
 		role: () => (editing() ? "omp.overlay.comments-detail" : "omp.overlay.comments"),
 		anchor: "center" as const,
-		size: () => (editing() ? ("full" as const) : ("lg" as const)),
+		size: "lg" as const,
 		modal: true,
-		head: () => (editing() ? undefined : "Comments"),
+		head: () => {
+			const note = editing() && current();
+			return note ? title(note, !nativeRendering()) : "Comments";
+		},
+		title: () => {
+			const note = editing() && current();
+			return note ? title(note, true) : undefined;
+		},
 		aria: () => {
 			const note = editing() && current();
 			return note ? title(note, true) : "Comments";
 		},
-		end: () => (editing() ? undefined : `layer/${key}/collection-close`),
-		foot: () => (editing() ? `layer/${key}/foot` : undefined),
+		end: `layer/${key}/collection-close`,
 		onAction: action,
 		onKey,
 		onPaste: ({ text }: { text: string }) => (editing() ? field.paste(text) : true),
 		// A pointer may place the caret but must not transfer program focus to a field removed on Back.
 		onFocus: () => {},
-		children: [body, () => (editing() ? foot : closeKey)],
+		children: [body, closeKey],
 	};
 	return {
 		root: node("overlay", sheet),

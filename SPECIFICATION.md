@@ -7,7 +7,7 @@
 | Development SDK | OMP 19.2.0                                        |
 | Verified Tern   | 0.9.35; a minimum Tern version is not established |
 
-Stencil Highlighter adds a comment to a selection in Tern and passes it to the OMP extension. The OMP extension is part of this repository. Its Comments dialog is a standard SDK overlay with files on the left and comments in the center. Editing happens in a separate full-size sheet.
+Stencil Highlighter adds a comment to a selection in Tern and passes it to the OMP extension. The OMP extension is part of this repository. Its Comments dialog is a standard SDK overlay with files on the left and comments in the center. Editing keeps the same popup width.
 
 ## 1. Problem
 
@@ -252,23 +252,23 @@ Capture check errors share one notification title. Hand-off errors have their ow
 
 The Comments dialog is a standard SDK overlay with two manually composed `list/item` columns, not the SDK `Collection` component. The left list shows files with counters. The center list shows exactly one row per comment. Each row holds the comment text and the file location, without a second quote line. The shared list primitive gives both lists the same row heights and top padding. There is no separate vertical divider. One file entry groups all of its ranges. Files with identical names are distinguished by path. Remote hosts are not mixed with local ones. Terminal and chat are separate sources. The all-sources entry shows the whole batch. When the width is insufficient, the SDK wraps the columns.
 
-Clicking a comment opens the detail sheet, a full-size modal SDK overlay. Enter and the edit action open it too. The sheet has a header row with the location and an Esc keycap, then the quote, then the comment editor, then a footer bar with the delete control. The terminal fallback uses the same quote-first order. Focus stays on the editor. The sheet has no quote, comment or new-line labels. The editor has a three-line minimum and scrolls after eight lines.
+Clicking a comment opens the detail sheet, a large centered modal popup. Enter and the edit action open it too. The sheet has a header row with the location and an Esc keycap, then the quote, then the comment editor, then a footer bar with the delete control. The terminal fallback uses the same quote-first order. Focus stays on the editor. The sheet has no quote, comment or new-line labels. The editor has a three-line minimum and scrolls after eight lines.
 
 A saved local file up to 1 MiB gets context lines. After an unambiguous check of the exact quote, the sheet shows two lines before and after the range. The SDK code marks highlight the marked lines. A modified, unsaved, remote, clipped or unavailable source shows only the exact saved quote. The context changes neither storage nor sending.
 
 Comment changes save automatically. Esc and the back-to-list action return to the previous file. Deleting a comment selects the next comment of the same file filter. Deleting the last comment of a file removes the file from the navigation. The send-all action exists only in the Comments dialog and sends the whole batch.
 
-| Element                      | Literal                   |
-| ---------------------------- | ------------------------- |
-| Comments dialog lists        | `list/item`               |
-| Detail sheet                 | `overlay`, `size: "full"` |
-| Location row example         | `audit.md:9`              |
-| Marked line highlighting     | `code.marks`              |
-| All-sources entry            | All sources               |
-| Edit action                  | Edit                      |
-| Back-to-list action          | Back to list              |
-| Send-all action              | Send all                  |
-| Labels absent from the sheet | Quote, Comment, new line  |
+| Element                      | Literal                  |
+| ---------------------------- | ------------------------ |
+| Comments dialog lists        | `list/item`              |
+| Detail sheet                 | `overlay`, `size: "lg"`  |
+| Location row example         | `audit.md:9`             |
+| Marked line highlighting     | `code.marks`             |
+| All-sources entry            | All sources              |
+| Edit action                  | Edit                     |
+| Back-to-list action          | Back to list             |
+| Send-all action              | Send all                 |
+| Labels absent from the sheet | Quote, Comment, new line |
 
 ## 9. Keyboard
 
@@ -346,21 +346,19 @@ The README's Batch format section defines attribute order, source-value cleaning
 
 ## 11. Interface built from Tern components
 
-| Element              | Tern component                                                                                        | Details                                                                                                    |
-| -------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Comment field        | Untitled overlay, `anchor: center`, role `stencil-highlighter.comment-input`                          | One outer frame; no title, quote, buttons or counter; placeholder “Comment…”                               |
-| Capture error        | Tern system notification, `error` tone                                                                | Title and one reason line                                                                                  |
-| Comments badge       | Right-aligned `message` icon button in a keyed widget below the OMP editor                            | Comment counter; tone `muted` with no comments, `neutral` otherwise                                        |
-| Recipient choice     | Tern choice palette                                                                                   | “Which session gets the comment?”, or “Open Comments of which session?” without a selection                |
-| Comments and editing | SDK overlay with two `list/item` lists; for editing, a full-size `overlay` sheet with code and Editor | Identical rows on the left and right; content panel without extra labels; context only on a verified match |
+| Element              | Tern component                                                                                   | Details                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Comment field        | Untitled overlay, `anchor: center`, role `stencil-highlighter.comment-input`                     | One outer frame; no title, quote, buttons or counter; placeholder “Comment…”                               |
+| Capture error        | Tern system notification, `error` tone                                                           | Title and one reason line                                                                                  |
+| Comments badge       | Right-aligned `message` icon button in a keyed widget below the OMP editor                       | Comment counter; tone `muted` with no comments, `neutral` otherwise                                        |
+| Recipient choice     | Tern choice palette                                                                              | “Which session gets the comment?”, or “Open Comments of which session?” without a selection                |
+| Comments and editing | SDK overlay with two `list/item` lists; for editing, a large centered popup with code and editor | Identical rows on the left and right; content panel without extra labels; context only on a verified match |
 
 Colors, lines and materials come from the active theme through SDK tokens.
 
-The SDK sets colors, backgrounds, borders, shadows, blur and opacity. Typefaces come from SDK font tokens. Transparency enabled in Tern is preserved. The plugin does not turn on transparency that is disabled. No font family is hard-coded, and materials are not overridden. Human-readable text in the comment field and the detail sheet uses the sans-serif UI token of the theme. The quote uses the pane's terminal font token at an inherited size. Keycaps keep the SDK typography.
+The SDK sets colors, backgrounds, borders, shadows, blur and opacity. The comment field and editor use the same sans-serif UI token and padding. The quote uses the pane's terminal font token. Tern highlights file and Git quotes by language or file extension. Keycaps keep the SDK typography.
 
-The detail sheet fills the pane. Its header row shows the source on one line and an Esc keycap at the right. The read-only quote follows, then the Editor. The source text therefore comes before the comment in native Tern and in the terminal fallback. The Esc keycap is clickable and has no visible label. The footer bar holds the delete control at the right. The detail sheet does not change the Comments dialog or the comment field.
-
-The Comments dialog has its own Esc to the right of its title. That Esc sits in the standard end slot of the SDK overlay. Its action row is the last direct child of the body column, preserving Tern's native pinned action-row selector. Edit and Send all keep their shortcut hints and use the host's key formatter in tooltips. The dialog's bottom buttons do not inherit the label lift of the detail footer. Their capsules and capsule metrics are unchanged.
+The list and detail share a centered popup, the standard header end slot for Esc and a pinned action row at the bottom of the body. The read-only quote precedes the editor in both native Tern and the terminal fallback. Delete is on the left and Done on the right. Done and Esc return to the list without sending.
 
 Rows that name a text size or a pixel height record native measurements from earlier passes. They were not re-measured against the current stylesheet.
 
@@ -368,15 +366,12 @@ Rows that name a text size or a pixel height record native measurements from ear
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | UI token for human-readable text         | `--sans`                                                                                               |
 | Working collection components            | Manually composed SDK `list/item` columns inside an `overlay`                                          |
-| Detail sheet width                       | full pane width, `size: "full"`                                                                        |
+| Detail sheet width                       | same as Comments, `size: "lg"`                                                                         |
 | Editor height in the detail sheet        | at least three lines; scrolls after eight                                                              |
-| Quote font size                          | inherited                                                                                              |
-| Code line spacing                        | 1.25, shared by line height, line numbers and indicator                                                |
-| Source at 17 px font size                | line, line-number and indicator heights aligned                                                        |
-| Detail sheet padding                     | 16 px vertical and 18 px horizontal, from the Tern sheet metrics                                       |
-| Gap between groups                       | 16 px                                                                                                  |
-| Footer control                           | Delete, Ctrl+D                                                                                         |
-| Footer keycap label lift                 | 1.5 design pixels, an optical correction of −1.5 px                                                    |
+| Quote font size                          | 11 px                                                                                                  |
+| Code line spacing                        | 150%, shared by line height, line numbers and indicator                                                |
+| Detail sheet side padding                | 16 px                                                                                                  |
+| Footer controls                          | Delete (Ctrl+D), Done (Esc)                                                                            |
 | Header Esc tooltip and accessible name   | Back to list (Esc); Back to list                                                                       |
 | Comments dialog title                    | Comments                                                                                               |
 | Comments dialog Esc slot                 | `end` slot of the SDK overlay                                                                          |

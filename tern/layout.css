@@ -1,4 +1,4 @@
-/* Colors, borders, shadows, materials and font sizes stay inherited. Faces come only from SDK font tokens. */
+/* Only the quote has its own size. Faces come from SDK font tokens. */
 
 [data-role='stencil-highlighter.comment-input'],
 [data-role='omp.overlay.comments'],
@@ -16,6 +16,7 @@
 
 [data-role='stencil-highlighter.detail.source'] {
 	font-family: var(--tv-font, var(--mono));
+	font-size: 11px;
 }
 
 [data-role='stencil-highlighter.comment-input'] .sf-editor,
@@ -23,9 +24,24 @@
 	padding: 9px 12px 7px;
 }
 
+/* Keep the code fill concentric with the native ring, including the preview button. */
+[data-role='stencil-highlighter.detail.fields'] .sf-card {
+	--quote-inset: 1px;
+	border-radius: var(--r-ctl);
+}
+
+[data-role='stencil-highlighter.detail.fields'] .sf-card > .sf-card-body {
+	padding: var(--quote-inset);
+	border-radius: inherit;
+}
+
+[data-role='stencil-highlighter.detail.fields'] .sf-card-body > [data-role='stencil-highlighter.detail.source'] {
+	border-radius: calc(var(--r-ctl) - var(--quote-inset));
+	overflow: hidden;
+}
+
 [data-role='omp.overlay.comments-detail'] .sf-code-lines {
-	padding-top: 9px;
-	padding-bottom: 7px;
+	padding: 8px 11px 6px;
 }
 
 [data-role='omp.overlay.comments-detail'] .sf-code-body {
@@ -38,7 +54,7 @@
 [data-role='omp.overlay.comments'] .sf-item-detail,
 [data-role='omp.overlay.comments'] .sf-item-value,
 [data-role='omp.overlay.comments'] .sf-ov-title,
-[data-role='omp.overlay.comments-detail'] .sf-text {
+[data-role='omp.overlay.comments-detail'] .sf-ov-title {
 	position: relative;
 	top: var(--stencil-highlighter-optical-offset);
 }
@@ -53,17 +69,14 @@
 [data-role='stencil-highlighter.detail.source'] .sf-ln,
 [data-role='stencil-highlighter.detail.source'] .sf-gut,
 [data-role='stencil-highlighter.detail.source'] .sf-lt {
-	line-height: 1.25;
+	line-height: 1.5;
 	min-height: 0;
 }
 
-[data-role='stencil-highlighter.detail.footer'] .sf-text {
-	line-height: 1;
-	top: -1.5px;
-}
-
 [data-role='omp.overlay.comments'] [data-role='omp.actions'] .sf-btn-label,
-[data-role='omp.overlay.comments'] [data-role='omp.actions'] [data-role='omp.btn'] .sf-text {
+[data-role='omp.overlay.comments'] [data-role='omp.actions'] [data-role='omp.btn'] .sf-text,
+[data-role='omp.overlay.comments-detail'] [data-role='omp.actions'] .sf-btn-label,
+[data-role='omp.overlay.comments-detail'] [data-role='omp.actions'] [data-role='omp.btn'] .sf-text {
 	line-height: 1;
 	transform: translateY(0.5px);
 }
@@ -74,18 +87,22 @@
 }
 
 /* One shared content edge; the full-width footer rule keeps its own breathing room. */
-.sf-overlay[data-role='omp.overlay.comments'] {
+.sf-overlay[data-role='omp.overlay.comments'],
+.sf-overlay[data-role='omp.overlay.comments-detail'] {
 	--stencil-highlighter-collection-inset: 16px;
 }
 
 .sf-overlay[data-role='omp.overlay.comments'] > .sf-ov-card > .sf-ov-head,
-.sf-overlay[data-role='omp.overlay.comments'] > .sf-ov-card > .sf-ov-body {
+.sf-overlay[data-role='omp.overlay.comments'] > .sf-ov-card > .sf-ov-body,
+.sf-overlay[data-role='omp.overlay.comments-detail'] > .sf-ov-card > .sf-ov-head,
+.sf-overlay[data-role='omp.overlay.comments-detail'] > .sf-ov-card > .sf-ov-body {
 	padding-left: var(--stencil-highlighter-collection-inset);
 	padding-right: var(--stencil-highlighter-collection-inset);
 }
 
 /* biome-ignore-start lint/complexity/noImportantStyles: native OMP pins its action-bar margins and padding (see README). */
-.sf-overlay[data-role='omp.overlay.comments'] > .sf-ov-card > .sf-ov-body .sf-row[data-role='omp.actions'] {
+.sf-overlay[data-role='omp.overlay.comments'] > .sf-ov-card > .sf-ov-body .sf-row[data-role='omp.actions'],
+.sf-overlay[data-role='omp.overlay.comments-detail'] > .sf-ov-card > .sf-ov-body .sf-row[data-role='omp.actions'] {
 	margin-left: calc(-1 * var(--stencil-highlighter-collection-inset)) !important;
 	margin-right: calc(-1 * var(--stencil-highlighter-collection-inset)) !important;
 	padding-top: 12px !important;

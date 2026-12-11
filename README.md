@@ -177,21 +177,21 @@ The action row stays pinned below the list in native Tern. Edit and Send all ret
 
 ### Detail view
 
-Clicking a comment, pressing Enter or choosing Edit opens the detail view. The detail view is a full, modal SDK sheet across the pane width. The sheet sits in the session's own layer. The Comments widget below the editor, which the capture shortcut addresses, therefore stays live while the detail view is open.
+Clicking a comment, pressing Enter or choosing Edit opens a centered popup as wide as the Comments dialog and larger than the initial comment field. The popup stays in the session's own layer, so the capture shortcut can still reach the Comments widget below the editor.
 
 The source title is at the top left, and a standalone Esc keycap is at the top right. A muted line below names an unsaved file, a remote host and a clipped selection. The immutable source comes next, followed by the comment editor. The editor has a three-line minimum and scrolls after eight lines. All quotes use the same native code block. Chat quotes have no invented line numbers. Quotes expand from an eight-line preview.
 
 For a local, clean file up to 1 MiB, the source shows two surrounding lines after exact, unambiguous verification. The selected lines are marked. This preview reads the original file and never changes storage or the sent batch. Dirty, remote, clipped, unavailable or changed sources show the exact captured quote.
 
-Typing saves automatically. Esc or the header keycap returns to the list with the same file filter. The back-to-list text exists only as the keycap's tooltip and accessibility label. A comment cleared to blank is removed on navigation or return. The delete control at the right of the sheet's bottom footer bar deletes the selected comment and returns to the list.
+Typing saves automatically. Choose Done or press Esc to return to the same file filter without sending. Clearing a comment removes it on navigation or return. Delete removes the selected comment immediately and returns to the list.
 
 | Item                              | Value                                     |
 | --------------------------------- | ----------------------------------------- |
-| Sheet size                        | `size: "full"`                            |
+| Sheet size                        | `size: "lg"`                              |
 | Muted line labels                 | Unsaved file, the host, Selection clipped |
 | Header keycap tooltip             | Back to list (Esc)                        |
 | Header keycap accessibility label | Back to list                              |
-| Footer delete label               | delete                                    |
+| Footer buttons                    | Delete, Done                              |
 
 ### Source names
 
@@ -420,7 +420,7 @@ The database contains source text and comments in plain text. Delete or archive 
 
 ## Appearance
 
-The SDK supplies colors, backgrounds, borders, shadows, materials, blur, opacity and transparency. Font families come only from SDK font tokens. The Tern stylesheet controls only Stencil Highlighter geometry and the faces of the comment field and the detail view. Font sizes stay inherited. Every selector is scoped to Stencil Highlighter, so unrelated controls and user settings are untouched. Theme, materials, transparency settings, quick-input geometry and styling, capsule dimensions and list-row metrics remain unchanged. Tern's UI zoom scales every value below.
+The SDK supplies colors, backgrounds, borders, shadows, materials, blur, opacity and transparency. Font families come only from SDK font tokens. Only the quote has its own font size. Every selector is scoped to Stencil Highlighter. Tern's UI zoom scales every value below.
 
 | Item       | Value             |
 | ---------- | ----------------- |
@@ -433,16 +433,15 @@ Human text in the comment field and the detail view uses Tern's configured UI fo
 | Comment field and detail view human text | `var(--sans)`                 |
 | Detail view source                       | `var(--tv-font, var(--mono))` |
 
-The detail sheet uses the sheet's own insets and group gaps. From top to bottom, it holds the header, the source, the editor and the footer bar. The header carries the source title at the left and the Esc keycap at the right. The footer bar carries the delete keycaps at the right, without enclosing pills. The source's line boxes and native line marks share one line height, so they scale together. Footer labels are raised optically. Field carets follow the field's font size, with an optical offset.
+The detail sheet shares the Comments header and footer layout. The source title is on the left and Esc on the right. A native inset card frames the read-only quote with the same text padding as the comment field. Delete and Done sit below the comment. Tern highlights code from files and Git by the captured language or file extension. Chat and terminal selections remain plain text.
 
-| Detail metric      | Value             |
-| ------------------ | ----------------- |
-| Sheet insets       | 16px and 18px     |
-| Group gaps         | 16px              |
-| Source line height | 1.25              |
-| Footer label lift  | 1.5 design pixels |
-| Caret height       | `1em`             |
-| Caret offset       | `0.15em`          |
+| Detail metric      | Value    |
+| ------------------ | -------- |
+| Side insets        | 16px     |
+| Source font size   | 11px     |
+| Source line height | 150%     |
+| Caret height       | `1em`    |
+| Caret offset       | `0.15em` |
 
 The Comments dialog uses two manually composed SDK `list/item` columns, not the SDK `Collection` component. Its header, list bounds and outer footer buttons share one native-density side inset. The action row is the last direct child of the body column so Tern keeps it pinned below the scrolling content. The footer bar's negative side margins derive from that inset. Footer controls have equal space above and below. The footer overrides are scoped and marked important, because native OMP pins its action-bar margins and padding. Only the button labels move down for optical centering; button dimensions, materials and shortcut hints stay unchanged. The header's standalone Esc keycap occupies the native end slot. Empty guidance uses the same row height, line height and optical offset as the first source row. These metrics copy the SDK list row as font-relative values, so the empty row keeps matching the source rows at any font size. An SDK change to list rows needs the same change in the stylesheet.
 
@@ -479,6 +478,8 @@ The stylesheet styles parts of Tern's markup that the Tern docs mark as inner an
 .sf-item-value
 .sf-list
 .sf-list-empty
+.sf-card
+.sf-card-body
 .sf-code-lines
 .sf-code-body
 .sf-ln
