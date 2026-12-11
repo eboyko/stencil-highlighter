@@ -23,14 +23,14 @@ OMP supplies its SDK at run time. Storage uses the SQLite module built into Bun.
 | Component | Supported range or verification                            |
 | --------- | ---------------------------------------------------------- |
 | Tern      | Verified with 0.9.35; a minimum version is not established |
-| OMP       | `^19.2.0` (19.2.0 to below 20.0.0); development SDK 19.2.0 |
+| OMP       | `^19.2.0` (19.2.0 to below 20.0.0); development SDK 19.5.1 |
 | SQLite    | `bun:sqlite`                                               |
 
 The development dependencies serve only tests, type checking and formatting. They pin the SDK, TypeScript, the Bun type definitions and Biome. Git ignores the installed dependency directory.
 
 | Item                                            | Value           |
 | ----------------------------------------------- | --------------- |
-| `@oh-my-pi/pi-coding-agent`, `@oh-my-pi/pi-tui` | 19.2.0          |
+| `@oh-my-pi/pi-coding-agent`, `@oh-my-pi/pi-tui` | 19.5.1          |
 | `typescript`                                    | 7.0.2           |
 | `@types/bun`                                    | 1.4.4           |
 | `@biomejs/biome`                                | 2.6.6           |
@@ -627,13 +627,13 @@ Run these checks in a real Tern window. A complete run of this checklist in a Te
 
 | Contract                           | Source                                                                                                                                       |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Extension UI and send options      | [types.ts](https://cdn.jsdelivr.net/npm/@oh-my-pi/pi-coding-agent@19.2.0/src/extensibility/extensions/types.ts)                              |
-| Explicit queue admission           | [agent-session.ts](https://cdn.jsdelivr.net/npm/@oh-my-pi/pi-coding-agent@19.2.0/src/session/agent-session.ts)                               |
-| Custom overlay and widget mounting | [extension-ui-controller.ts](https://cdn.jsdelivr.net/npm/@oh-my-pi/pi-coding-agent@19.2.0/src/modes/controllers/extension-ui-controller.ts) |
-| Editor edits and terminal keys     | [editor.ts](https://cdn.jsdelivr.net/npm/@oh-my-pi/pi-tui@19.2.0/src/term/widgets/editor.ts)                                                 |
-| Dock widgets                       | [widgets.tsx](https://cdn.jsdelivr.net/npm/@oh-my-pi/pi-coding-agent@19.2.0/src/ui/dock/widgets.tsx)                                         |
-| Native overlay placement and ids   | [reconcile.ts](https://cdn.jsdelivr.net/npm/@oh-my-pi/pi-tui@19.2.0/src/native/reconcile.ts)                                                 |
-| Wire props and events              | [tsp.ts](https://cdn.jsdelivr.net/npm/@oh-my-pi/pi-wire@19.2.0/src/tsp.ts)                                                                   |
+| Extension UI and send options      | [types.ts](https://cdn.jsdelivr.net/npm/@oh-my-pi/pi-coding-agent@19.5.1/src/extensibility/extensions/types.ts)                              |
+| Explicit queue admission           | [agent-session.ts](https://cdn.jsdelivr.net/npm/@oh-my-pi/pi-coding-agent@19.5.1/src/session/agent-session.ts)                               |
+| Custom overlay and widget mounting | [extension-ui-controller.ts](https://cdn.jsdelivr.net/npm/@oh-my-pi/pi-coding-agent@19.5.1/src/modes/controllers/extension-ui-controller.ts) |
+| Editor edits and terminal keys     | [editor.ts](https://cdn.jsdelivr.net/npm/@oh-my-pi/pi-tui@19.5.1/src/term/widgets/editor.ts)                                                 |
+| Dock widgets                       | [widgets.tsx](https://cdn.jsdelivr.net/npm/@oh-my-pi/pi-coding-agent@19.5.1/src/ui/dock/widgets.tsx)                                         |
+| Native overlay placement and ids   | [reconcile.ts](https://cdn.jsdelivr.net/npm/@oh-my-pi/pi-tui@19.5.1/src/native/reconcile.ts)                                                 |
+| Wire props and events              | [tsp.ts](https://cdn.jsdelivr.net/npm/@oh-my-pi/pi-wire@19.5.1/src/tsp.ts)                                                                   |
 
 ## License
 

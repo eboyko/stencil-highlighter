@@ -4,7 +4,7 @@
 | --------------- | ------------------------------------------------- |
 | Project         | 0.4.3                                             |
 | Supported OMP   | `^19.2.0` (19.2.0 to below 20.0.0)                |
-| Development SDK | OMP 19.2.0                                        |
+| Development SDK | OMP 19.5.1                                        |
 | Verified Tern   | 0.9.35; a minimum Tern version is not established |
 
 Stencil Highlighter adds a comment to a selection in Tern and passes it to the OMP extension. The OMP extension is part of this repository. Its Comments dialog is a standard SDK overlay with files on the left and comments in the center. Editing keeps the same popup width.
