@@ -2,7 +2,7 @@
 
 | Item            | Version or status                                 |
 | --------------- | ------------------------------------------------- |
-| Project         | 0.5.0                                             |
+| Project         | 0.6.0                                             |
 | Supported OMP   | `^19.2.0` (19.2.0 to below 20.0.0)                |
 | Development SDK | OMP 19.5.1                                        |
 | Verified Tern   | 0.9.35; a minimum Tern version is not established |
@@ -271,6 +271,8 @@ Both editors accept multiple images, with or without text. Use the paperclip for
 | Back-to-list action          | Back to list             |
 | Send-all action              | Send all                 |
 | Labels absent from the sheet | Quote, Comment, new line |
+
+The Include comments toggle beside the counter is off by default and persisted by session id. When on, Enter or Send in the main composer submits the full batch followed by the message and its attachments. With no message, send the batch alone. With no batch, preserve normal composer behavior. Send all never includes the main draft. Only queue admission removes the unchanged comments; rejection preserves the message for editing or retry.
 
 ## 9. Keyboard
 

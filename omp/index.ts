@@ -2,7 +2,14 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@oh-my-pi/pi-coding-agent";
 import { signal, type UiHandlers, UiNode } from "@oh-my-pi/pi-tui";
-import { type BatchMessage, CommentStore, parseCapture } from "./comments";
+import {
+	BatchCleanupError,
+	type BatchMessage,
+	CommentStore,
+	type ComposerMessage,
+	parseCapture,
+	sendBatch,
+} from "./comments";
 import { type CollectionView, type CommentDraft, collectionView, commentInput } from "./views";
 
 const REPEAT = "Finish the current comment: Enter saves, Esc cancels";
@@ -25,6 +32,11 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 	/** The latest main-session context: the composer outlives sessions, so nothing captures an older one. */
 	let context: ExtensionContext | undefined;
 	const count = signal(0);
+	const include = signal(false);
+	const pending = new Set<string>();
+	const failed = new Map<string, ComposerMessage>();
+	const retry = signal(false);
+	let hooked: ExtensionContext["ui"]["composer"];
 	const backdrop = signal<UiNode | undefined>(undefined);
 	let generation = 0;
 	/** The latest widget root the dock built. */
@@ -55,6 +67,68 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 	function refresh(): void {
 		const session = currentSession();
 		count.set(session === undefined ? 0 : storage().count(session));
+	}
+
+	function updateHook() {
+		const composer = include() ? context?.ui.composer : undefined;
+		if (composer === hooked) return;
+		hooked?.setSubmitTransform(undefined);
+		hooked = composer;
+		// Empty submissions never reach the input event. Both Enter and the native send
+		// button run this transform before OMP drops them or interrupts a running turn.
+		composer?.setSubmitTransform(text => {
+			const ctx = context;
+			if (!ctx || active || !include()) return text;
+			if (!count()) return text.trim() ? text : undefined;
+			const session = ctx.sessionManager.getSessionId();
+			if (pending.has(session)) return undefined;
+			if (failed.has(session)) {
+				ctx.ui.notify("Retry or discard the unsent message first", "warning");
+				return undefined;
+			}
+
+			if (text.trim()) return text;
+			void submit(ctx);
+			return undefined;
+		});
+	}
+
+	function deliver(ctx: ExtensionContext, session: string, epoch: number, message: BatchMessage) {
+		if (generation !== epoch || session !== currentSession()) return Promise.reject(new Error(SESSION_CHANGED));
+		return pi.sendUserMessage(message, { deliverAs: ctx.isIdle() ? "steer" : "followUp" });
+	}
+
+	async function submit(ctx: ExtensionContext, draft?: ComposerMessage) {
+		const session = ctx.sessionManager.getSessionId();
+		if (pending.has(session)) return;
+		const epoch = generation;
+		pending.add(session);
+		try {
+			const send = (message: BatchMessage) => deliver(ctx, session, epoch, message);
+			await sendBatch(storage(), session, send, ctx.cwd, titles, draft);
+			if (draft && failed.get(session) === draft) failed.delete(session);
+		} catch (error) {
+			const current = currentSession() === session && generation === epoch;
+			if (error instanceof BatchCleanupError) {
+				if (draft && failed.get(session) === draft) failed.delete(session);
+				if (current) ctx.ui.notify(error.message, "warning");
+				return;
+			}
+
+			if (draft) {
+				// OMP has cleared the draft already. Its text setter cannot restore images.
+				if (current && !draft.images?.length && !ctx.ui.getEditorText()) {
+					ctx.ui.setEditorText(draft.text);
+					failed.delete(session);
+				} else failed.set(session, draft);
+			}
+
+			if (current) ctx.ui.notify(`Not sent: ${error instanceof Error ? error.message : String(error)}`, "error");
+		} finally {
+			pending.delete(session);
+			if (currentSession() === session) refresh();
+			retry.set(failed.has(currentSession() ?? ""));
+		}
 	}
 
 	function cancel(): void {
@@ -108,11 +182,14 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 					titles.live.add(capture.id);
 				}
 			} else {
-				const send = (message: BatchMessage) => {
-					if (generation !== epoch || session !== currentSession())
-						return Promise.reject(new Error(SESSION_CHANGED));
-					// Explicit delivery resolves on enqueue; the default idle path awaits the entire agent turn.
-					return pi.sendUserMessage(message, { deliverAs: ctx.isIdle() ? "steer" : "followUp" });
+				const send = async (message: BatchMessage) => {
+					if (pending.has(session)) throw new Error("Already sending comments");
+					pending.add(session);
+					try {
+						await deliver(ctx, session, epoch, message);
+					} finally {
+						pending.delete(session);
+					}
 				};
 
 				await ctx.ui.custom<void>(
@@ -187,7 +264,58 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 			onAction,
 		});
 
-		const root = new UiNode("row", { justify: "end", children: [control, backdrop] });
+		const toggle = new UiNode("button", {
+			key: "include-comments",
+			role: "stencil-highlighter.include",
+			text: "Include comments",
+			icon: () => (include() ? "check" : "plus"),
+			on: include,
+			variant: "quiet",
+			size: "sm",
+			title: "Send all comments before your message in this session",
+			actions: { click: "comments.include" },
+			onAction: () => {
+				if (ctx !== context) return;
+				const enabled = !include.peek();
+				storage().setIncludeComments(ctx.sessionManager.getSessionId(), enabled);
+				include.set(enabled);
+				updateHook();
+			},
+		});
+
+		const retryButton = new UiNode("button", {
+			key: "retry-comments",
+			text: "Retry message",
+			size: "sm",
+			title: "Resend the unsent message with all current comments",
+			actions: { click: "comments.retry" },
+			onAction: () => {
+				const draft = failed.get(ctx.sessionManager.getSessionId());
+				if (ctx === context && draft) void submit(ctx, draft);
+			},
+		});
+
+		const discard = new UiNode("button", {
+			key: "discard-message",
+			title: "Discard the unsent message and keep the comments",
+			icon: "x",
+			size: "sm",
+			variant: "quiet",
+			actions: { click: "comments.discard" },
+			onAction: () => {
+				const session = ctx.sessionManager.getSessionId();
+				if (ctx !== context || pending.has(session)) return;
+				failed.delete(session);
+				retry.set(false);
+			},
+		});
+
+		const root = new UiNode("row", {
+			justify: "end",
+			align: "center",
+			gap: "sm",
+			children: [() => retry() && [retryButton, discard], toggle, control, backdrop],
+		});
 		mounted = root;
 		root.onDispose(() => {
 			// A redraw can retire the dock before its replacement exists. Restore only the
@@ -208,6 +336,10 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 		if (!ctx.hasUI || ctx.agent.kind !== "main") return;
 		cancel();
 		context = ctx;
+		const session = ctx.sessionManager.getSessionId();
+		include.set(storage().includesComments(session));
+		retry.set(failed.has(session));
+		updateHook();
 		mountWidget(ctx);
 		refresh();
 	};
@@ -217,12 +349,23 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 		handler: async (_args, ctx) => open(ctx),
 	});
 
+	pi.on("input", async (event, ctx) => {
+		if (event.source !== "interactive" || ctx.agent.kind !== "main" || !include() || !count()) return;
+		const session = ctx.sessionManager.getSessionId();
+		if (session !== currentSession() || active || pending.has(session) || failed.has(session)) return;
+		// Keep local commands, shell input and explicit queue controls on their ordinary paths.
+		if (/^(?:[/!]|\$\$?\s|=>)/.test(event.text.trimStart())) return;
+		await submit(ctx, { text: event.text, images: event.images });
+		return { handled: true };
+	});
+
 	pi.on("session_start", sessionChanged);
 	pi.on("session_switch", sessionChanged);
 	pi.on("session_branch", sessionChanged);
 	pi.on("session_shutdown", (_event, ctx) => {
 		if (ctx.agent.kind !== "main") return;
 		context = undefined;
+		updateHook();
 		cancel();
 		// A pending admission may still settle; retain the connection until process exit.
 	});

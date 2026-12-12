@@ -4,6 +4,7 @@ import type { JSX, KeyEvent, TextEdit, UiKind } from "@oh-my-pi/pi-tui";
 import { batch, computed, createRoot, nativeRendering, signal, UiNode } from "@oh-my-pi/pi-tui";
 import { widgetContext, widgetFor } from "@oh-my-pi/pi-tui/term/widgets";
 import {
+	BatchCleanupError,
 	type BatchMessage,
 	type ChatTitles,
 	type CommentImage,
@@ -417,7 +418,8 @@ function buildCollection(
 			if (!disposed) done();
 		} catch (cause) {
 			if (!disposed) {
-				error.set(`Not sent: ${cause instanceof Error ? cause.message : String(cause)}`);
+				const reason = cause instanceof Error ? cause.message : String(cause);
+				error.set(cause instanceof BatchCleanupError ? reason : `Not sent: ${reason}`);
 				reload();
 			}
 		} finally {

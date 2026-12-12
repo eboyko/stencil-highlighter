@@ -64,6 +64,11 @@ export interface CommentImage {
 	data: string;
 }
 
+export interface ComposerMessage {
+	text: string;
+	images?: readonly CommentImage[];
+}
+
 /** The batch text alone, or the text and then every image in the order of its `[Image #N]` markers. */
 export type BatchMessage =
 	| string
@@ -276,12 +281,21 @@ function legacyNotes(db: Database): boolean {
 	return table.sql.includes("CHECK");
 }
 
+export class BatchCleanupError extends Error {
+	constructor(cause: unknown) {
+		super("Message queued, but the sent comments could not be removed. Check Comments before sending again.", {
+			cause,
+		});
+	}
+}
+
 export class CommentStore {
 	readonly db: Database;
 
 	constructor(filename: string) {
 		this.db = new Database(filename, { create: true });
 		this.db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
+			CREATE TABLE IF NOT EXISTS include_comments (session TEXT PRIMARY KEY NOT NULL);
 			CREATE TABLE IF NOT EXISTS captures (session TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(session, id));
 			CREATE TABLE IF NOT EXISTS notes (${NOTES_COLUMNS});`);
 		this.migrate();
@@ -292,6 +306,17 @@ export class CommentStore {
 				PRIMARY KEY(session, id, position),
 				FOREIGN KEY(session, id) REFERENCES notes(session, id) ON DELETE CASCADE);
 			DELETE FROM images WHERE NOT EXISTS (SELECT 1 FROM notes WHERE notes.session = images.session AND notes.id = images.id);`);
+	}
+
+	includesComments(session: string): boolean {
+		return Boolean(this.db.query("SELECT 1 FROM include_comments WHERE session = ?").get(session));
+	}
+
+	setIncludeComments(session: string, enabled: boolean): void {
+		const sql = enabled
+			? "INSERT OR IGNORE INTO include_comments VALUES (?)"
+			: "DELETE FROM include_comments WHERE session = ?";
+		this.db.query(sql).run(session);
 	}
 
 	hasCapture(session: string, id: string): boolean {
@@ -455,12 +480,34 @@ export async function sendBatch(
 	send: (message: BatchMessage) => Promise<void>,
 	cwd: string,
 	titles?: ChatTitles,
+	draft?: ComposerMessage,
 ): Promise<number> {
 	const { notes, images } = store.snapshot(session);
-	if (!notes.length) return 0;
-	const text = formatBatch(notes, cwd, titles);
+	if (!notes.length && !draft) return 0;
+	let text = formatBatch(notes, cwd, titles);
+	if (draft) {
+		const offset = images.length;
+		const count = draft.images?.length ?? 0;
+		let tail = draft.text;
+		if (offset && count) {
+			// Only the new message's local image numbers move. Captured quotes are immutable.
+			tail = tail.replace(/(<IMG id="|\[Image #)([1-9]\d*)(?="|,|\])/g, (match, prefix, id) =>
+				Number(id) <= count ? `${prefix}${Number(id) + offset}` : match,
+			);
+		}
+
+		if (tail.trim()) text = text ? `${text}\n\n${tail}` : tail;
+		if (draft.images) images.push(...draft.images);
+	}
+
+	if (!text && !images.length) return 0;
 	const blocks = images.map(({ mimeType, data }) => ({ type: "image" as const, mimeType, data }));
 	await send(blocks.length ? [{ type: "text", text }, ...blocks] : text);
-	store.removeAdmitted(notes);
+	try {
+		store.removeAdmitted(notes);
+	} catch (cause) {
+		throw new BatchCleanupError(cause);
+	}
+
 	return notes.length;
 }

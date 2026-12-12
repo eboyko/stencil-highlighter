@@ -154,7 +154,18 @@ async function omp(order: readonly string[]) {
 		widgets.clear();
 		for (const widget of mounted) widget.dispose();
 	};
+	let transform: ((text: string) => string | undefined) | undefined;
+	let draft = "";
 	const ui = {
+		composer: {
+			setSubmitTransform: (next: typeof transform) => {
+				transform = next;
+			},
+		},
+		getEditorText: () => draft,
+		setEditorText: (text: string) => {
+			draft = text;
+		},
 		notify: (message: string) => notices.push(message),
 		setWidget(key, content, options) {
 			widgets.get(key)?.dispose();
@@ -208,7 +219,9 @@ async function omp(order: readonly string[]) {
 			});
 			return promise;
 		},
-	} satisfies Pick<ExtensionContext["ui"], "notify" | "setWidget" | "custom">;
+	} satisfies Pick<ExtensionContext["ui"], "notify" | "setWidget" | "custom" | "getEditorText" | "setEditorText"> & {
+		composer: Pick<NonNullable<ExtensionContext["ui"]["composer"]>, "setSubmitTransform">;
+	};
 
 	const ctx = {
 		mode: "tui",
@@ -268,6 +281,27 @@ async function omp(order: readonly string[]) {
 		sent,
 		notices,
 		dock,
+		draft: ui.getEditorText,
+		type: ui.setEditorText,
+		resume: async (id: string) => {
+			session = id;
+			await emit("session_switch");
+		},
+		submit: async (text: string, images?: { type: "image"; data: string; mimeType: string }[]) => {
+			draft = text;
+			const value = transform ? transform(text) : text;
+			if (value === undefined) return true;
+			draft = "";
+			if (!value && !images?.length) return false;
+			const event = { type: "input", source: "interactive", text: value, images } as const;
+			for (const extension of extensions) {
+				for (const handler of extension.handlers.get("input") ?? []) {
+					const result = await handler(event, ctx);
+					if (result && typeof result === "object" && "handled" in result && result.handled) return true;
+				}
+			}
+			return false;
+		},
 		trigger,
 		render,
 		command,
@@ -637,6 +671,115 @@ describe("comment images", () => {
 		expect(host.notes(session)).toEqual([]);
 		expect(host.notes()).toEqual([]);
 		expect(host.sent).toEqual([]);
+		await host.shutdown();
+	});
+});
+
+describe("Include comments", () => {
+	test("sends the entire stack first and remembers the choice only in this session", async () => {
+		const host = await omp([EXTENSION]);
+		const original = host.session();
+		const toggle = () => click(host.dock()[0], "comments.include");
+		await host.trigger("comments.add", record());
+		await save(host.latest(), "first");
+		expect(await host.submit("ordinary")).toBe(false);
+		toggle();
+		expect(await host.submit("/comments")).toBe(false);
+		await host.trigger("comments.add", record());
+		await save(host.latest(), "second");
+		const sent = host.submit("last");
+		expect(host.sent[0].content).toMatch(/first\n\n```[\s\S]*second\n\nlast$/);
+		expect(host.notes()).toHaveLength(2);
+		host.admit();
+		expect(await sent).toBe(true);
+		expect(host.notes()).toEqual([]);
+		expect(await host.submit("normal")).toBe(false);
+		await host.submit("");
+		expect(host.sent).toHaveLength(1);
+		await host.switchTo("session_branch");
+		expect(role(host.dock(), "stencil-highlighter.include").props()).toMatchObject({ on: false });
+		await host.resume(original);
+		expect(role(host.dock(), "stencil-highlighter.include").props()).toMatchObject({ on: true });
+		host.busy();
+		await host.trigger("comments.add", record());
+		await save(host.latest(), "stack alone");
+		expect(await host.submit("")).toBe(true);
+		expect(host.sent[1]).toMatchObject({ content: expect.stringContaining("stack alone"), deliverAs: "followUp" });
+		host.admit();
+		await settle();
+		expect(host.notes()).toEqual([]);
+		toggle();
+		await host.resume(original);
+		expect(role(host.dock(), "stencil-highlighter.include").props()).toMatchObject({ on: false });
+		await host.shutdown();
+	});
+
+	test("a failed deletion after admission never restores the already queued message", async () => {
+		const host = await omp([EXTENSION]);
+		click(host.dock()[0], "comments.include");
+		await host.trigger("comments.add", record());
+		await save(host.latest(), "review");
+		const store = new CommentStore(join(profile, "data", "stencil-highlighter", "comments.db"));
+		try {
+			store.db.exec(
+				"CREATE TRIGGER refuse_delete BEFORE DELETE ON notes BEGIN SELECT RAISE(FAIL, 'locked'); END",
+			);
+			const sent = host.submit("already queued");
+			host.admit();
+			expect(await sent).toBe(true);
+			expect(host.sent).toHaveLength(1);
+			expect(host.notes()).toHaveLength(1);
+			expect(host.draft()).toBe("");
+			expect(host.notices).toHaveLength(1);
+			expect(descendants(host.dock()).some(node => node.key() === "retry-comments")).toBe(false);
+		} finally {
+			store.db.exec("DROP TRIGGER IF EXISTS refuse_delete");
+			store.close();
+			await host.shutdown();
+		}
+	});
+
+	test("restores a rejected plain message and keeps the stack for the next Enter", async () => {
+		const host = await omp([EXTENSION]);
+		click(host.dock()[0], "comments.include");
+		await host.trigger("comments.add", record());
+		await save(host.latest(), "review");
+		const sent = host.submit("instructions");
+		host.refuse(new Error("queue full"));
+		expect(await sent).toBe(true);
+		expect(host.draft()).toBe("instructions");
+		expect(host.notes()).toHaveLength(1);
+		const again = host.submit(host.draft());
+		host.admit();
+		await again;
+		expect(host.sent[1]).toEqual(host.sent[0]);
+		expect(host.notes()).toEqual([]);
+		await host.shutdown();
+	});
+
+	test("preserves an unsent image draft without overwriting newer typing", async () => {
+		const host = await omp([EXTENSION]);
+		click(host.dock()[0], "comments.include");
+		await host.trigger("comments.add", record());
+		await attach(host.latest());
+		await save(host.latest(), "first");
+		const image = { type: "image", data: "AAAA", mimeType: "image/jpeg" } as const;
+		const sent = host.submit('last <IMG id="1"/>', [image]);
+		host.type("newer");
+		host.refuse(new Error("queue full"));
+		expect(await sent).toBe(true);
+		expect(host.notes()).toHaveLength(1);
+		expect(host.draft()).toBe("newer");
+		click(host.dock()[0], "comments.retry");
+		expect(host.sent[1].content).toEqual([
+			{ type: "text", text: expect.stringContaining('first\n[Image #1]\n\nlast <IMG id="2"/>') },
+			{ type: "image", data: pixel, mimeType: "image/png" },
+			image,
+		]);
+		host.admit();
+		await settle();
+		expect(host.notes()).toEqual([]);
+		expect(host.draft()).toBe("newer");
 		await host.shutdown();
 	});
 });
