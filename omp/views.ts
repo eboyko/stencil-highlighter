@@ -4,7 +4,9 @@ import type { JSX, KeyEvent, TextEdit, UiKind } from "@oh-my-pi/pi-tui";
 import { batch, computed, createRoot, nativeRendering, signal, UiNode } from "@oh-my-pi/pi-tui";
 import { widgetContext, widgetFor } from "@oh-my-pi/pi-tui/term/widgets";
 import {
+	type BatchMessage,
 	type ChatTitles,
+	type CommentImage,
 	type CommentStore,
 	chatName,
 	lineRange,
@@ -13,10 +15,24 @@ import {
 	sendBatch,
 	sourceLabel,
 } from "./comments";
+import { localImages } from "./image-input";
+import { imageTray } from "./image-tray";
 import { quoteContext } from "./quote-context";
 
 const EMPTY = "No comments yet. Make a selection and press Alt+C";
 const listActions = { click: "select", dblclick: "activate" };
+
+export interface CommentDraft {
+	text: string;
+	images: readonly CommentImage[];
+}
+
+interface FieldOptions {
+	detail?: boolean;
+	writable: () => boolean;
+	changed?: (text: string, images?: readonly CommentImage[]) => void;
+}
+
 let nextSheet = 0;
 
 function node<K extends UiKind>(
@@ -36,11 +52,11 @@ function display(value: string): string {
 }
 
 /** A plain multiline editor, independent of the message composer. Edits and cursor offsets are UTF-16. */
-function commentField(options: { detail?: boolean; writable?: () => boolean; changed?: (text: string) => void } = {}) {
+function textField(options: FieldOptions, tray?: { pending(): boolean; open(): void }) {
 	const line = signal({ text: "", cursor: 0 });
 	const undo: { from: number; to: number; text: string; cursor: number }[] = [];
 	let wordEnd = -1;
-	const writable = () => options.writable?.() ?? true;
+	const { writable } = options;
 	const apply = (edit: TextEdit) => {
 		const before = line.peek();
 		if (!writable() || edit.len !== before.text.length) return;
@@ -67,13 +83,28 @@ function commentField(options: { detail?: boolean; writable?: () => boolean; cha
 		line.set({ text, cursor });
 	};
 	const editor = node("editor", {
-		key: "input",
+		key: tray ? "input" : "image-path",
+		role: tray && localImages ? "stencil-highlighter.local-comment" : undefined,
+		buttons: tray
+			? () => [
+					{
+						act: "attach",
+						text: "\u{1f4ce}\ufe0e",
+						title: "Add image",
+						variant: "quiet",
+						busy: tray.pending(),
+					},
+				]
+			: undefined,
+		onAction: act => {
+			if (act === "attach" && writable()) tray?.open();
+		},
 		// Keep UTF-16 offsets intact: native edits and terminal widget edits both index the stored draft.
 		// A control glyph neutralizes every terminal escape without changing adjacent editable text.
 		text: () => (nativeRendering() ? line().text : line().text.replace(/(?![\t\n])\p{Cc}/gu, "�")),
 		cursor: () => line().cursor,
-		placeholder: "Comment…",
-		aria: "Comment",
+		placeholder: tray ? "Comment…" : "Image path…",
+		aria: tray ? "Comment" : "Image path",
 		sendable: false,
 		readonly: () => !writable(),
 		min: options.detail ? { h: "3lines" } : undefined,
@@ -108,13 +139,64 @@ function commentField(options: { detail?: boolean; writable?: () => boolean; cha
 	};
 }
 
-export function commentInput(done: (comment: string | undefined) => void, abort?: AbortSignal): UiNode {
+function commentField(options: FieldOptions) {
+	const tray = imageTray({
+		writable: options.writable,
+		changed: images => options.changed?.(field.text(), images),
+		paste: text => field.paste(text),
+	});
+
+	const field = textField(options, tray);
+	const path = textField({ writable: () => options.writable() && !tray.pending() });
+	const editor = node("col", {
+		role: "omp.field",
+		children: [
+			() => (tray.pathMode() ? path.editor : field.editor),
+			tray.row,
+			() => {
+				const error = tray.error();
+				return error && node("text", { text: display(error), tone: "error", wrap: "word" });
+			},
+		],
+	});
+
+	return {
+		editor,
+		text: field.text,
+		images: tray.images,
+		pending: tray.pending,
+		key: field.key,
+		paste: (text: string) => (tray.pathMode() ? path : field).paste(text),
+		handleImageKey(key: KeyEvent) {
+			if (!tray.pathMode()) return tray.key(key.id);
+			if (key.id === "escape") tray.showPath(false);
+			else if (key.id === "enter") {
+				const value = path.text();
+				if (value.trim())
+					void tray.load(value).then(() => {
+						if (!tray.pathMode()) path.reset("");
+					});
+				else tray.showPath(false);
+			} else path.key(key);
+
+			return true;
+		},
+		reset(text = "", images?: readonly CommentImage[]) {
+			tray.reset(images);
+			field.reset(text);
+			path.reset("");
+		},
+	};
+}
+
+export function commentInput(done: (draft: CommentDraft | undefined) => void, abort?: AbortSignal): UiNode {
 	return createRoot(dispose => {
 		let closed = false;
 		const close = () => {
 			if (closed) return;
 			closed = true;
 			abort?.removeEventListener("abort", close);
+			field.reset();
 			dispose();
 		};
 		const field = commentField({ writable: () => !closed });
@@ -124,11 +206,12 @@ export function commentInput(done: (comment: string | undefined) => void, abort?
 			anchor: "center",
 			size: "md",
 			modal: true,
-			children: node("col", { role: "omp.field", children: field.editor }),
+			children: field.editor,
 			onKey: key => {
-				if (closed || key.kind === "release") return true;
+				if (closed || key.kind === "release" || field.handleImageKey(key)) return true;
 				if (key.id === "escape" || (key.id === "enter" && key.raw !== "\n")) {
-					const value = key.id === "escape" ? undefined : field.text();
+					if (key.id === "enter" && field.pending()) return true;
+					const value = key.id === "escape" ? undefined : { text: field.text(), images: field.images() };
 					try {
 						done(value);
 					} finally {
@@ -200,7 +283,7 @@ function sourceGroups(notes: readonly Note[]) {
 interface CollectionOptions {
 	store: CommentStore;
 	session: string;
-	send: (message: string) => Promise<void>;
+	send: (message: BatchMessage) => Promise<void>;
 	changed: () => void;
 	done: () => void;
 	cwd: string;
@@ -238,32 +321,45 @@ function buildCollection(
 	const titleRevision = signal(0);
 	let disposed = false;
 	let blank = false;
+	let imageCount = 0;
 	const field = commentField({
 		detail: true,
 		writable: () => !disposed && editing() && !sending(),
-		changed: text => {
+		changed: (text, images) => {
 			const id = selected.peek();
 			if (!id) return;
-			blank = !text.trim();
-			if (!blank) store.update(session, id, text);
+			if (images) imageCount = images.length;
+			// Defer deletion until navigation so a replacement can still be typed.
+			const empty = !text.trim() && !imageCount;
+			if (!empty) store.update(session, id, text, images ?? (blank ? [] : undefined));
+			blank = empty;
 			error.set(undefined);
 		},
 	});
+
 	function flush() {
 		const id = selected.peek();
 		if (blank && id) {
-			store.update(session, id, field.text());
+			store.update(session, id, field.text(), []);
 			changed();
 		}
+
 		blank = false;
+		field.reset();
+	}
+
+	function load(note: Note) {
+		imageCount = note.imageCount;
+		field.reset(note.comment, imageCount ? store.images(session, note.id) : []);
 	}
 	function reload(preferred = selected.peek()) {
 		batch(() => {
 			notes.set(store.list(session));
 			if (!sources().some(source => source.id === scope.peek())) scope.set("all");
 			selected.set(visible().some(note => note.id === preferred) ? preferred : visible()[0]?.id);
-			if (!current()) editing.set(false);
-			if (editing()) field.reset(current()?.comment ?? "");
+			const note = current();
+			if (!note) editing.set(false);
+			else if (editing()) load(note);
 		});
 		changed();
 	}
@@ -282,7 +378,7 @@ function buildCollection(
 		if (!note) return;
 		batch(() => {
 			selected.set(note.id);
-			field.reset(note.comment);
+			load(note);
 			editing.set(true);
 		});
 	}
@@ -306,6 +402,7 @@ function buildCollection(
 		const index = items.indexOf(note);
 		const neighbour = items[index + 1] ?? items[index - 1];
 		store.delete(session, note.id);
+		field.reset();
 		blank = false;
 		editing.set(false);
 		reload(neighbour?.id);
@@ -350,6 +447,7 @@ function buildCollection(
 	}
 	function onKey(key: KeyEvent): boolean {
 		if (disposed || sending() || key.kind === "release") return true;
+		if (editing() && field.handleImageKey(key)) return true;
 		switch (key.id) {
 			case "escape":
 				action("close");
@@ -446,8 +544,9 @@ function buildCollection(
 			return (nativeRendering() ? items : items.slice(start, start + 8)).map(note =>
 				node("item", {
 					key: note.id,
-					label: display(note.comment).replace(/\s+/g, " "),
-					icon: "message",
+					label: note.comment.trim() ? display(note.comment).replace(/\s+/g, " ") : "Image",
+					icon: note.imageCount ? "image" : "message",
+					value: note.imageCount ? String(note.imageCount) : undefined,
 					detail: () => title(note),
 					disabled: sending,
 				}),
@@ -523,7 +622,7 @@ function buildCollection(
 								preview: { lines: 8 },
 							}),
 						}),
-						node("col", { role: "omp.field", children: field.editor }),
+						field.editor,
 					],
 				}),
 				errorText,

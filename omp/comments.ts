@@ -9,6 +9,9 @@ const MAX_FIELD_LENGTH = 4096;
 const MAX_SOURCE_VALUE = 256;
 const STRING_FIELDS = ["path", "lang", "host", "rev", "cwd", "title"] as const;
 const KINDS = new Set<unknown>(["file", "git", "terminal", "chat"]);
+/** The notes columns without the legacy CHECK that required a comment, so a note can hold only images. */
+const NOTES_COLUMNS = `session TEXT NOT NULL, id TEXT NOT NULL, capture TEXT NOT NULL, comment TEXT NOT NULL,
+	revision INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, PRIMARY KEY(session, id)`;
 
 const MESSAGES = {
 	"invalid-record": "The selection was not received intact. Press Alt+C again",
@@ -51,8 +54,20 @@ export interface Note {
 	session: string;
 	capture: CaptureRecord;
 	comment: string;
+	imageCount: number;
 	revision: number;
 }
+
+/** An attached image: its media type and its base64-encoded bytes. */
+export interface CommentImage {
+	mimeType: string;
+	data: string;
+}
+
+/** The batch text alone, or the text and then every image in the order of its `[Image #N]` markers. */
+export type BatchMessage =
+	| string
+	| ({ type: "text"; text: string } | { type: "image"; mimeType: string; data: string })[];
 
 /**
  * Live chat names by pane id, and the ids of the captures made in this OMP process. A stored pane id
@@ -63,7 +78,7 @@ export interface ChatTitles {
 	live: ReadonlySet<string>;
 }
 
-type Row = { id: string; session: string; capture: string; comment: string; revision: number };
+type Row = { id: string; session: string; capture: string; comment: string; imageCount: number; revision: number };
 
 /** A rejected capture record; `code` tells the reasons apart. */
 export class CaptureError extends Error {
@@ -227,7 +242,7 @@ function info(capture: CaptureRecord, cwd: string, titles: ChatTitles | undefine
 	return label;
 }
 
-function entry({ capture, comment }: Note, cwd: string, titles: ChatTitles | undefined): string {
+function entry({ capture, comment }: Note, markers: string, cwd: string, titles: ChatTitles | undefined): string {
 	const label = info(capture, cwd, titles);
 	// CommonMark forbids backticks anywhere in a backtick fence's info string.
 	const character = label.includes("`") ? "~" : "`";
@@ -236,15 +251,29 @@ function entry({ capture, comment }: Note, cwd: string, titles: ChatTitles | und
 	for (const run of capture.text.matchAll(runs)) longest = Math.max(longest, run[0].length);
 	const fence = character.repeat(longest + 1);
 	const newline = capture.text.endsWith("\n") ? "" : "\n";
-	return `${fence}${label}\n${capture.text}${newline}${fence}\n${comment}`;
+	const quoted = `${fence}${label}\n${capture.text}${newline}${fence}\n${comment}`;
+	if (!markers) return quoted;
+	return comment ? `${quoted}\n${markers}` : `${quoted}${markers}`;
 }
 
 /**
  * The message for the agent. `cwd` is the OMP session's directory, against which local paths become
- * relative. One blank line separates entries; each quote precedes its unchanged comment.
+ * relative. One blank line separates entries; each quote precedes its unchanged comment. An entry with
+ * images ends with a line of their `[Image #N]` markers, numbered across the batch in image order.
  */
 export function formatBatch(notes: readonly Note[], cwd: string, titles?: ChatTitles): string {
-	return notes.map(note => entry(note, cwd, titles)).join("\n\n");
+	let image = 0;
+	const markers = (count: number) => Array.from({ length: count }, () => `[Image #${++image}]`).join(" ");
+	return notes.map(note => entry(note, markers(note.imageCount), cwd, titles)).join("\n\n");
+}
+
+/** Whether the notes table still has the CHECK from before images, which rejects an image-only note. */
+function legacyNotes(db: Database): boolean {
+	const table = db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notes'").get() as {
+		sql: string;
+	};
+
+	return table.sql.includes("CHECK");
 }
 
 export class CommentStore {
@@ -254,19 +283,29 @@ export class CommentStore {
 		this.db = new Database(filename, { create: true });
 		this.db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
 			CREATE TABLE IF NOT EXISTS captures (session TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(session, id));
-			CREATE TABLE IF NOT EXISTS notes (
-				session TEXT NOT NULL, id TEXT NOT NULL, capture TEXT NOT NULL, comment TEXT NOT NULL,
-				revision INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
-				PRIMARY KEY(session, id), CHECK(length(trim(comment)) > 0));`);
+			CREATE TABLE IF NOT EXISTS notes (${NOTES_COLUMNS});`);
+		this.migrate();
+		// Earlier versions delete notes without foreign keys, so after a downgrade images can outlive their notes.
+		this.db.exec(`PRAGMA foreign_keys = ON;
+			CREATE TABLE IF NOT EXISTS images (
+				session TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL, mime TEXT NOT NULL, data TEXT NOT NULL,
+				PRIMARY KEY(session, id, position),
+				FOREIGN KEY(session, id) REFERENCES notes(session, id) ON DELETE CASCADE);
+			DELETE FROM images WHERE NOT EXISTS (SELECT 1 FROM notes WHERE notes.session = images.session AND notes.id = images.id);`);
 	}
 
 	hasCapture(session: string, id: string): boolean {
 		return Boolean(this.db.query("SELECT 1 FROM captures WHERE session = ? AND id = ?").get(session, id));
 	}
 
-	/** Cancellation and blank submission never enter either table. */
-	accept(session: string, capture: CaptureRecord, comment: string | undefined): boolean {
-		if (!comment?.trim()) return false;
+	/** Cancellation, and a blank comment without images, never enter either table. */
+	accept(
+		session: string,
+		capture: CaptureRecord,
+		comment: string | undefined,
+		images: readonly CommentImage[] = [],
+	): boolean {
+		if (comment === undefined || (!comment.trim() && !images.length)) return false;
 		return this.db.transaction(() => {
 			if (this.hasCapture(session, capture.id)) return false;
 			this.db.query("INSERT INTO captures(session, id) VALUES (?, ?)").run(session, capture.id);
@@ -274,6 +313,7 @@ export class CommentStore {
 				.query("INSERT INTO notes(session, id, capture, comment, created) VALUES (?, ?, ?, ?, ?)")
 				.run(session, capture.id, JSON.stringify(capture), comment, Date.now());
 
+			this.attach(session, capture.id, images);
 			return true;
 		})();
 	}
@@ -288,29 +328,66 @@ export class CommentStore {
 		return (
 			this.db
 				.query(
-					"SELECT id, session, capture, comment, revision FROM notes WHERE session = ? ORDER BY created, rowid",
+					"SELECT id, session, capture, comment, (SELECT count(*) FROM images WHERE images.session = notes.session AND images.id = notes.id) AS imageCount, revision FROM notes WHERE session = ? ORDER BY created, rowid",
 				)
 				.all(session) as Row[]
 		).map(row => ({ ...row, capture: JSON.parse(row.capture) as CaptureRecord }));
 	}
 
-	update(session: string, id: string, comment: string): void {
-		if (!comment.trim()) {
-			this.delete(session, id);
-			return;
-		}
+	/** A note's images in their order. */
+	images(session: string, id: string): CommentImage[] {
+		return this.db
+			.query("SELECT mime AS mimeType, data FROM images WHERE session = ? AND id = ? ORDER BY position")
+			.all(session, id) as CommentImage[];
+	}
 
-		this.db
-			.query(
-				"UPDATE notes SET comment = ?, revision = revision + 1 WHERE session = ? AND id = ? AND comment != ?",
-			)
-			.run(comment, session, id, comment);
+	/**
+	 * Omitted images stay as they are; passed images replace the attached ones. A change to either
+	 * raises the revision, and a blank comment without images deletes the note.
+	 */
+	update(session: string, id: string, comment: string, images?: readonly CommentImage[]): void {
+		this.db.transaction(() => {
+			const stored = this.db.query("SELECT comment FROM notes WHERE session = ? AND id = ?").get(session, id) as {
+				comment: string;
+			} | null;
+
+			if (!stored) return;
+			const count = images?.length ?? this.imageCount(session, id);
+			if (!comment.trim() && !count) {
+				this.delete(session, id);
+				return;
+			}
+
+			const replaced = images !== undefined && !this.holds(session, id, images);
+			if (replaced) {
+				this.db.query("DELETE FROM images WHERE session = ? AND id = ?").run(session, id);
+				this.attach(session, id, images);
+			}
+
+			if (!replaced && comment === stored.comment) return;
+			this.db
+				.query("UPDATE notes SET comment = ?, revision = revision + 1 WHERE session = ? AND id = ?")
+				.run(comment, session, id);
+		})();
 	}
 
 	delete(session: string, id: string): void {
 		this.db.query("DELETE FROM notes WHERE session = ? AND id = ?").run(session, id);
 	}
 
+	/** The notes and their images in marker order, read in one transaction so no concurrent edit splits them. */
+	snapshot(session: string): { notes: Note[]; images: CommentImage[] } {
+		return this.db.transaction(() => ({
+			notes: this.list(session),
+			images: this.db
+				.query(
+					"SELECT images.mime AS mimeType, images.data FROM images JOIN notes USING (session, id) WHERE session = ? ORDER BY notes.created, notes.rowid, images.position",
+				)
+				.all(session) as CommentImage[],
+		}))();
+	}
+
+	/** Deleting a note deletes its images through the foreign key. */
 	removeAdmitted(notes: readonly Note[]): void {
 		this.db.transaction(() => {
 			for (const note of notes)
@@ -323,19 +400,67 @@ export class CommentStore {
 	close(): void {
 		this.db.close();
 	}
+
+	/** Rebuild a notes table from before images without its comment CHECK, keeping rowids for the order. */
+	private migrate(): void {
+		if (!legacyNotes(this.db)) return;
+		this.db
+			.transaction(() => {
+				// Another OMP process may have migrated the table before this one took the write lock.
+				if (!legacyNotes(this.db)) return;
+				this.db.exec(`CREATE TABLE notes_migrated (${NOTES_COLUMNS});
+					INSERT INTO notes_migrated(rowid, session, id, capture, comment, revision, created)
+						SELECT rowid, session, id, capture, comment, revision, created FROM notes;
+					DROP TABLE notes;
+					ALTER TABLE notes_migrated RENAME TO notes;`);
+			})
+			.immediate();
+	}
+
+	private imageCount(session: string, id: string): number {
+		return (
+			this.db.query("SELECT count(*) AS count FROM images WHERE session = ? AND id = ?").get(session, id) as {
+				count: number;
+			}
+		).count;
+	}
+
+	private attach(session: string, id: string, images: readonly CommentImage[]): void {
+		const insert = this.db.query("INSERT INTO images(session, id, position, mime, data) VALUES (?, ?, ?, ?, ?)");
+		for (const [position, { mimeType, data }] of images.entries())
+			insert.run(session, id, position, mimeType, data);
+	}
+
+	/** Whether the note holds exactly these images, compared in SQLite without reading the stored bytes back. */
+	private holds(session: string, id: string, images: readonly CommentImage[]): boolean {
+		if (this.imageCount(session, id) !== images.length) return false;
+		const match = this.db.query(
+			"SELECT 1 FROM images WHERE session = ? AND id = ? AND position = ? AND mime = ? AND data = ?",
+		);
+
+		return images.every(
+			({ mimeType, data }, position) => match.get(session, id, position, mimeType, data) !== null,
+		);
+	}
 }
 
-/** `send` must resolve on queue admission, not turn completion; rejection preserves the snapshot. */
+/**
+ * `send` must resolve on queue admission, not turn completion; rejection preserves the snapshot. A batch
+ * without images stays one string. OMP joins all text blocks of a message with newlines and puts every
+ * image after them, so the batch is one text block whose markers count the image blocks that follow it.
+ */
 export async function sendBatch(
 	store: CommentStore,
 	session: string,
-	send: (message: string) => Promise<void>,
+	send: (message: BatchMessage) => Promise<void>,
 	cwd: string,
 	titles?: ChatTitles,
 ): Promise<number> {
-	const notes = store.list(session);
+	const { notes, images } = store.snapshot(session);
 	if (!notes.length) return 0;
-	await send(formatBatch(notes, cwd, titles));
+	const text = formatBatch(notes, cwd, titles);
+	const blocks = images.map(({ mimeType, data }) => ({ type: "image" as const, mimeType, data }));
+	await send(blocks.length ? [{ type: "text", text }, ...blocks] : text);
 	store.removeAdmitted(notes);
 	return notes.length;
 }

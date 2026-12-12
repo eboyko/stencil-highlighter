@@ -10,6 +10,18 @@ This project follows Semantic Versioning. The OMP package and the Tern plugin al
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+### Added
+
+- Paste screenshots or choose images when writing or editing a comment. Save one or more images even without text. Open a thumbnail to enlarge it, or remove it with the corner button or keyboard.
+- See image counts in Comments. Send images with their comments in one message, with numbered references after each comment.
+
+### Fixed
+
+- Align the paperclip with the text and extend the caret below the baseline in both comment editors.
+- Open the image viewer from anywhere on a fixed-size tile except the remove button in the top right. One continuous outline frames each tile. Narrow and wide images fit without cropping.
+
 ## [0.4.0] - 2026-12-12
 
 ### Changed

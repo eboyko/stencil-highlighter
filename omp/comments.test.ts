@@ -1,18 +1,25 @@
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	type BatchMessage,
 	CaptureError,
 	type CaptureRecord,
 	type CaptureSource,
 	type ChatTitles,
+	type CommentImage,
 	CommentStore,
 	formatBatch,
 	type Note,
 	parseCapture,
 	sendBatch,
 } from "./comments";
+
+const ONE: CommentImage = { mimeType: "image/png", data: "AQ==" };
+const TWO: CommentImage = { mimeType: "image/jpeg", data: "Ag==" };
+const THREE: CommentImage = { mimeType: "image/png", data: "Aw==" };
 
 const stores: CommentStore[] = [];
 const directories: string[] = [];
@@ -21,6 +28,17 @@ function store(): CommentStore {
 	const result = new CommentStore(":memory:");
 	stores.push(result);
 	return result;
+}
+
+function databaseFile(): string {
+	const directory = mkdtempSync(join(tmpdir(), "stencil-highlighter-comments-"));
+	directories.push(directory);
+	return join(directory, "comments.db");
+}
+
+/** Image rows left anywhere in the database, so tests see that deleted notes take their bytes along. */
+function imageRows(db: CommentStore): number {
+	return (db.db.query("SELECT count(*) AS count FROM images").get() as { count: number }).count;
 }
 
 function capture(id = "capture-1", text = "  exact\r\nquote\t"): CaptureRecord {
@@ -45,7 +63,15 @@ function sourced(id: string, source: CaptureSource, text = "quote"): CaptureReco
 }
 
 function note(record: CaptureRecord, comment = "c"): Note {
-	return { id: record.id, session: "one", capture: record, comment, revision: 0 };
+	return { id: record.id, session: "one", capture: record, comment, imageCount: 0, revision: 0 };
+}
+
+function terminal(id: string, text = "quote"): CaptureRecord {
+	return sourced(id, { kind: "terminal" }, text);
+}
+
+function image(value: CommentImage) {
+	return { type: "image" as const, ...value };
 }
 
 function rejection(value: unknown): string | undefined {
@@ -98,9 +124,7 @@ describe("accepted comments", () => {
 	});
 
 	test("persists the exact quote and accepted text across reopening", () => {
-		const directory = mkdtempSync(join(tmpdir(), "stencil-highlighter-comments-"));
-		directories.push(directory);
-		const filename = join(directory, "comments.db");
+		const filename = databaseFile();
 		const first = new CommentStore(filename);
 		first.accept("one", capture(), "  note\nline  ");
 		first.close();
@@ -112,9 +136,7 @@ describe("accepted comments", () => {
 	});
 
 	test("accepts, persists and sends a rendered Markdown quote with the chat's name", async () => {
-		const directory = mkdtempSync(join(tmpdir(), "stencil-highlighter-comments-"));
-		directories.push(directory);
-		const filename = join(directory, "comments.db");
+		const filename = databaseFile();
 		const text = "  Rendered heading\r\nBold text and inline code\n• First item\n\tpreserved spacing  ";
 		const chat = sourced("rendered-chat", { kind: "chat", pane: 7, title: "Conversation" });
 		const record = parseCapture(JSON.stringify({ ...chat, text }));
@@ -129,9 +151,9 @@ describe("accepted comments", () => {
 		expect(notes[0]?.capture.text).toBe(text);
 		const expected = `\`\`\`text chat="Conversation"\n${text}\n\`\`\`\nReview this`;
 		expect(formatBatch(notes, "/work")).toBe(expected);
-		let sent = "";
+		let sent: BatchMessage = "";
 		const titles: ChatTitles = { names: new Map([[7, "Renamed tab"]]), live: new Set(["rendered-chat"]) };
-		const send = async (message: string) => {
+		const send = async (message: BatchMessage) => {
 			sent = message;
 		};
 
@@ -151,16 +173,135 @@ describe("accepted comments", () => {
 	});
 });
 
+describe("attached images", () => {
+	test("saves image-only comments in order, and cancellation leaves no trace", () => {
+		const db = store();
+		expect(db.accept("one", capture(), undefined, [ONE])).toBe(false);
+		expect(db.hasCapture("one", "capture-1")).toBe(false);
+		expect(imageRows(db)).toBe(0);
+		expect(db.accept("one", capture(), "", [ONE, TWO, THREE])).toBe(true);
+		expect(db.accept("one", capture("blank"), " \n", [TWO])).toBe(true);
+		expect(db.accept("one", capture(), "retry", [ONE])).toBe(false);
+		expect(db.list("one").map(({ comment, imageCount }) => ({ comment, imageCount }))).toEqual([
+			{ comment: "", imageCount: 3 },
+			{ comment: " \n", imageCount: 1 },
+		]);
+
+		expect(db.images("one", "capture-1")).toEqual([ONE, TWO, THREE]);
+		expect(db.images("two", "capture-1")).toEqual([]);
+	});
+
+	test("typing keeps images, attachment edits replace them and raise the revision", () => {
+		const db = store();
+		db.accept("one", capture(), "note", [ONE, TWO]);
+		const revision = () => db.list("one")[0]?.revision;
+		db.update("one", "capture-1", "note typed");
+		expect(db.images("one", "capture-1")).toEqual([ONE, TWO]);
+		expect(revision()).toBe(1);
+		db.update("one", "capture-1", "note typed", [ONE, TWO]);
+		expect(revision()).toBe(1);
+		db.update("one", "capture-1", "note typed", [TWO, ONE]);
+		expect(db.images("one", "capture-1")).toEqual([TWO, ONE]);
+		expect(revision()).toBe(2);
+		db.update("one", "capture-1", " ");
+		expect(db.list("one")[0]).toMatchObject({ comment: " ", imageCount: 2, revision: 3 });
+		db.update("one", "capture-1", "", []);
+		expect(db.list("one")).toEqual([]);
+		expect(imageRows(db)).toBe(0);
+		expect(db.hasCapture("one", "capture-1")).toBe(true);
+		db.update("one", "capture-1", "too late", [ONE]);
+		expect(db.list("one")).toEqual([]);
+		expect(imageRows(db)).toBe(0);
+	});
+
+	test("removing the last image of a blank note deletes it, and deletion purges its images", () => {
+		const db = store();
+		db.accept("one", capture(), "", [ONE]);
+		db.accept("one", capture("kept"), "text", [TWO]);
+		db.accept("one", capture("deleted"), "text", [THREE]);
+		db.update("one", "capture-1", "", []);
+		db.update("one", "kept", "text", []);
+		db.delete("one", "deleted");
+		expect(db.list("one").map(({ id, imageCount }) => ({ id, imageCount }))).toEqual([
+			{ id: "kept", imageCount: 0 },
+		]);
+
+		expect(imageRows(db)).toBe(0);
+	});
+});
+
 describe("send admission", () => {
+	test("sends a text-only batch as one string", async () => {
+		const db = store();
+		db.accept("one", terminal("a"), "plain");
+		const sent: BatchMessage[] = [];
+		const send = async (message: BatchMessage) => {
+			sent.push(message);
+		};
+
+		expect(await sendBatch(db, "one", send, "/work")).toBe(1);
+		expect(sent).toEqual(["```text\nquote\n```\nplain"]);
+	});
+
+	test("sends one text block with markers after their entries, then the images in marker order", async () => {
+		const db = store();
+		const quote = "  ``` x\r\n";
+		db.accept("one", terminal("a"), "first\n", [ONE, TWO]);
+		db.accept("one", terminal("b"), "plain");
+		db.accept("one", terminal("c", quote), "", [THREE]);
+		const sent: BatchMessage[] = [];
+		const send = async (message: BatchMessage) => {
+			sent.push(message);
+		};
+
+		expect(await sendBatch(db, "one", send, "/work")).toBe(3);
+		const text = `\`\`\`text\nquote\n\`\`\`\nfirst\n\n[Image #1] [Image #2]\n\n\`\`\`text\nquote\n\`\`\`\nplain\n\n\`\`\`\`text\n${quote}\`\`\`\`\n[Image #3]`;
+		expect(sent).toEqual([[{ type: "text", text }, image(ONE), image(TWO), image(THREE)]]);
+		expect(db.list("one")).toEqual([]);
+		expect(imageRows(db)).toBe(0);
+	});
+
+	test("keeps image notes edited or added while awaiting admission and purges the admitted ones", async () => {
+		const db = store();
+		db.accept("one", terminal("replaced"), "a", [ONE]);
+		db.accept("one", terminal("unchanged"), "", [TWO]);
+		db.accept("one", terminal("typed"), "c", [THREE]);
+		const { promise: admission, resolve: admit } = Promise.withResolvers<void>();
+		const messages: BatchMessage[] = [];
+		const send = async (value: BatchMessage) => {
+			messages.push(value);
+			await admission;
+		};
+
+		const pending = sendBatch(db, "one", send, "/work");
+		db.update("one", "replaced", "a", [ONE, THREE]);
+		db.update("one", "unchanged", "", [TWO]);
+		db.update("one", "typed", "c typed");
+		db.accept("one", terminal("later"), "", [ONE]);
+		expect(messages).toEqual([
+			[{ type: "text", text: expect.stringContaining("[Image #3]") }, image(ONE), image(TWO), image(THREE)],
+		]);
+
+		admit();
+		expect(await pending).toBe(3);
+		expect(db.list("one").map(note => note.id)).toEqual(["replaced", "typed", "later"]);
+		expect(db.images("one", "replaced")).toEqual([ONE, THREE]);
+		expect(db.images("one", "typed")).toEqual([THREE]);
+		expect(db.images("one", "unchanged")).toEqual([]);
+		expect(imageRows(db)).toBe(4);
+	});
+
 	test("rejected admission preserves the batch", async () => {
 		const db = store();
 		db.accept("one", capture(), "keep me");
+		db.accept("one", capture("image-only"), "", [ONE, TWO]);
 		const refuse = async () => {
 			throw new Error("cost cap");
 		};
 
 		await expect(sendBatch(db, "one", refuse, "/work")).rejects.toThrow();
 		expect(db.list("one")[0]?.comment).toBe("keep me");
+		expect(db.images("one", "image-only")).toEqual([ONE, TWO]);
 	});
 
 	test("does not delete before admission, or notes added/edited while awaiting it", async () => {
@@ -169,8 +310,8 @@ describe("send admission", () => {
 		db.accept("one", capture("unchanged"), "admitted");
 		db.accept("two", capture(), "other session");
 		const { promise: admission, resolve: admit } = Promise.withResolvers<void>();
-		let message = "";
-		const send = async (value: string) => {
+		let message: BatchMessage = "";
+		const send = async (value: BatchMessage) => {
 			message = value;
 			await admission;
 		};
@@ -185,6 +326,56 @@ describe("send admission", () => {
 		expect(db.list("one").map(note => note.comment)).toEqual(["edited after send", "later note"]);
 		expect(db.list("two")).toHaveLength(1);
 		expect(db.accept("one", capture("unchanged"), "duplicate retry")).toBe(false);
+	});
+});
+
+describe("storage migration", () => {
+	test("opens a database from before images without losing order, deduplication or edits", () => {
+		const filename = databaseFile();
+		const legacy = new Database(filename, { create: true });
+		legacy.exec(`PRAGMA journal_mode = WAL;
+			CREATE TABLE captures (session TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(session, id));
+			CREATE TABLE notes (
+				session TEXT NOT NULL, id TEXT NOT NULL, capture TEXT NOT NULL, comment TEXT NOT NULL,
+				revision INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
+				PRIMARY KEY(session, id), CHECK(length(trim(comment)) > 0));`);
+		const rows = [
+			["one", "late", "late note", 0, 200],
+			["one", "b", "  second\r\n", 0, 100],
+			["one", "a", "edited", 2, 100],
+			["two", "a", "other session", 0, 100],
+		] as const;
+
+		for (const [session, id, comment, revision, created] of rows) {
+			legacy.query("INSERT INTO captures(session, id) VALUES (?, ?)").run(session, id);
+			legacy
+				.query("INSERT INTO notes(session, id, capture, comment, revision, created) VALUES (?, ?, ?, ?, ?, ?)")
+				.run(session, id, JSON.stringify(capture(id)), comment, revision, created);
+		}
+
+		legacy.query("INSERT INTO captures(session, id) VALUES (?, ?)").run("one", "sent");
+		legacy.close();
+
+		const migrated = new CommentStore(filename);
+		expect(
+			migrated.list("one").map(({ id, comment, imageCount, revision }) => [id, comment, imageCount, revision]),
+		).toEqual([
+			["b", "  second\r\n", 0, 0],
+			["a", "edited", 0, 2],
+			["late", "late note", 0, 0],
+		]);
+
+		expect(migrated.list("one")[0]?.capture).toEqual(capture("b"));
+		expect(migrated.accept("one", capture("sent"), "retry")).toBe(false);
+		expect(migrated.accept("one", capture("a"), "retry")).toBe(false);
+		expect(migrated.accept("one", capture("image-only"), "", [ONE, TWO])).toBe(true);
+		migrated.close();
+
+		const reopened = new CommentStore(filename);
+		stores.push(reopened);
+		expect(reopened.list("one").map(note => note.id)).toEqual(["b", "a", "late", "image-only"]);
+		expect(reopened.list("two").map(note => note.comment)).toEqual(["other session"]);
+		expect(reopened.images("one", "image-only")).toEqual([ONE, TWO]);
 	});
 });
 

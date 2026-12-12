@@ -1,6 +1,6 @@
 # Stencil Highlighter
 
-Stencil Highlighter collects comments on text selected in Tern and sends them to an OMP agent as one message. It is one feature in two parts. Both parts share version 0.4.0.
+Stencil Highlighter collects comments on text selected in Tern and sends them to an OMP agent as one message. It is one feature in two parts. Both parts share version 0.5.0.
 
 | Part               | Directory | Install on                              | Responsibility                                                       |
 | ------------------ | --------- | --------------------------------------- | -------------------------------------------------------------------- |
@@ -18,7 +18,7 @@ Every label, hint, toast and error message is a hard-coded English string.
 
 ## Requirements
 
-OMP supplies its SDK at run time. Storage uses the SQLite module built into Bun. No runtime dependency or agent tool is needed.
+OMP supplies its SDK at run time. Storage uses the SQLite module built into Bun. For local file selection, use the system picker on macOS or Windows, or install Zenity or KDialog on Linux. You can also enter a file path without a picker.
 
 | Component | Supported range or verification                            |
 | --------- | ---------------------------------------------------------- |
@@ -134,7 +134,11 @@ A session without the OMP extension produces an error, never a success notificat
 
 ### Comment field
 
-A capture opens a separate centered field. The field is an untitled overlay that contains only the comment placeholder. Saving creates a comment only from nonblank input. Cancelling, blank input or a session transition leave no comment. The composer draft stays unchanged, and only the comment count increases.
+A capture opens a separate centered field. Type a comment, attach one or more images, or both. Press Enter to save. With no text or images, nothing is saved. Cancelling or switching sessions discards the new comment. Your message draft stays unchanged.
+
+In either comment editor, click the paperclip to choose an image or paste a screenshot with ⌘V on macOS or Ctrl+Shift+V on a PC. Use Ctrl+O to enter an image path on the computer running OMP. Use this method for remote sessions and terminals without a desktop. Press Enter to attach the file or Esc to return to the comment.
+
+Each image has the same size tile in Tern. Click anywhere on the tile, including the space around the image, to enlarge it. Hover and click × in the top right to remove it, or use Tab or Shift+Tab to select a tile and Delete to remove it. Only the image count and icon appear in the list. You can attach PNG, JPEG, GIF and WebP images up to 20 MiB each, 16,384 pixels per side and 50 megapixels. Previews fit within 4,096 pixels per side. The original image is saved with the comment.
 
 You can keep typing while the agent replies. Redrawing the controls below the editor or cancelling a session switch leaves the comment field open with your draft intact.
 
@@ -183,7 +187,7 @@ The source title is at the top left, and a standalone Esc keycap is at the top r
 
 For a local, clean file up to 1 MiB, the source shows two surrounding lines after exact, unambiguous verification. The selected lines are marked. This preview reads the original file and never changes storage or the sent batch. Dirty, remote, clipped, unavailable or changed sources show the exact captured quote.
 
-Typing saves automatically. Choose Done or press Esc to return to the same file filter without sending. Clearing a comment removes it on navigation or return. Delete removes the selected comment immediately and returns to the list.
+Edits and attachments are saved automatically. Choose Done or press Esc to return to the same file filter without sending. Clearing both the text and all images removes the comment on navigation or return. Choose Delete to remove the whole comment immediately and return to the list.
 
 | Item                              | Value                                     |
 | --------------------------------- | ----------------------------------------- |
@@ -262,7 +266,7 @@ OMP has no separate chat-capture shortcut. To change the shortcut, bind the capt
 | Context         | Keys                               | Effect                                                         |
 | --------------- | ---------------------------------- | -------------------------------------------------------------- |
 | Tern            | Alt+C                              | Capture the selection, or open the Comments dialog without one |
-| Comment field   | Enter                              | Save a nonblank comment                                        |
+| Comment field   | Enter                              | Save a comment with text or images                             |
 | Comment field   | Shift+Enter                        | Insert a newline                                               |
 | Comment field   | Esc                                | Cancel                                                         |
 | Comments list   | ↑, ↓, Tab, Shift+Tab, Alt+↓, Alt+↑ | Move between visible comments                                  |
@@ -336,7 +340,7 @@ Compact sidebar Peek is not supported by this capture path. The public SDK selec
 
 ## Batch format
 
-The sent message contains every comment of the session in creation order. One blank line separates entries. Each entry contains a fenced quote followed directly by the unchanged comment, with no separate source header.
+The sent message contains every comment of the session in creation order. One blank line separates entries. Each entry contains a fenced quote followed directly by the unchanged comment, with no separate source header. For comments with images, a line of numbered references follows the text, or the quote for an image-only comment. The images are attached to the same message in reference order.
 
 ````text
 ```ts file="src/app.ts:12-14" unsaved
@@ -404,7 +408,7 @@ Other punctuation and entity references remain unchanged. The attributes are for
 
 ## Storage
 
-Accepted nonblank comments live in the comment database inside the OMP profile data. The database uses SQLite write-ahead logging. The directory is owner-only. The database file, its write-ahead log and its shared-memory file are readable and writable by the owner only. The OMP extension tightens existing files when it first opens them.
+Saved comments and their images live in the comment database inside the OMP profile data. The database uses SQLite write-ahead logging. The directory is owner-only. The database file, its write-ahead log and its shared-memory file are readable and writable by the owner only. The OMP extension tightens existing files when it first opens them.
 
 | Item                              | Value                                                |
 | --------------------------------- | ---------------------------------------------------- |
@@ -416,7 +420,7 @@ Accepted nonblank comments live in the comment database inside the OMP profile d
 
 Comments are scoped by the active session id. They survive restart and are not copied to branches. Capture ids are deduplicated within a session, including after deletion or send, so retries do not recreate old comments. Each intentional capture gets a fresh id, so the same quote may receive several comments. Only accepted captures get deduplication entries. Cancelled or blank input leaves neither a comment nor an id entry.
 
-The database contains source text and comments in plain text. Delete or archive it with normal profile-data hygiene while no OMP process with the extension is running.
+The database contains unencrypted source text, comments and images. Delete or archive it with normal profile-data hygiene while no OMP process with the extension is running.
 
 ## Appearance
 
@@ -435,13 +439,12 @@ Human text in the comment field and the detail view uses Tern's configured UI fo
 
 The detail sheet shares the Comments header and footer layout. The source title is on the left and Esc on the right. A native inset card frames the read-only quote with the same text padding as the comment field. Delete and Done sit below the comment. Tern highlights code from files and Git by the captured language or file extension. Chat and terminal selections remain plain text.
 
-| Detail metric      | Value    |
-| ------------------ | -------- |
-| Side insets        | 16px     |
-| Source font size   | 11px     |
-| Source line height | 150%     |
-| Caret height       | `1em`    |
-| Caret offset       | `0.15em` |
+| Detail metric      | Value |
+| ------------------ | ----- |
+| Side insets        | 16px  |
+| Source font size   | 11px  |
+| Source line height | 150%  |
+| Caret height       | `1lh` |
 
 The Comments dialog uses two manually composed SDK `list/item` columns, not the SDK `Collection` component. Its header, list bounds and outer footer buttons share one native-density side inset. The action row is the last direct child of the body column so Tern keeps it pinned below the scrolling content. The footer bar's negative side margins derive from that inset. Footer controls have equal space above and below. The footer overrides are scoped and marked important, because native OMP pins its action-bar margins and padding. Only the button labels move down for optical centering; button dimensions, materials and shortcut hints stay unchanged. The header's standalone Esc keycap occupies the native end slot. Empty guidance uses the same row height, line height and optical offset as the first source row. These metrics copy the SDK list row as font-relative values, so the empty row keeps matching the source rows at any font size. An SDK change to list rows needs the same change in the stylesheet.
 
@@ -486,6 +489,10 @@ The stylesheet styles parts of Tern's markup that the Tern docs mark as inner an
 .sf-gut
 .sf-lt
 .sf-caret
+.sf-in-end
+.sf-image
+.sf-img-frame
+.sf-img-over
 ```
 
 ### Outside-click dependencies
@@ -617,6 +624,7 @@ Run these checks in a real Tern window. A complete run of this checklist in a Te
 19. Open a git view, open a changed file of the working tree, select diff lines and press the capture shortcut. Repeat with a file of one selected commit. The batch must carry the file path, the commit id for the second capture, and the diff flag for both.
 20. Open the Comments dialog with a long list and confirm that the action row stays pinned while the list scrolls. Inspect the native shortcut hints on Edit and Send all. Click inside the card, then outside it, and check that only the outside click closes it.
 21. Cancel a session switch from another extension, in both extension orders. The Comments button and the neighbour widget must remain available in the original session. Make a new selection, capture it with Alt+C and save it there without restarting OMP or changing the draft.
+22. Paste a screenshot into a new comment and attach a second image with the paperclip. Enlarge and remove one thumbnail, save without text and reopen the comment. Add another image, check the list count and send alongside another comment. Check the image references and their order. Paste plain text into both fields and check that the main draft remains intact.
 
 | Step | Literal        |
 | ---- | -------------- |

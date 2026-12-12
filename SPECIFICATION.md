@@ -2,7 +2,7 @@
 
 | Item            | Version or status                                 |
 | --------------- | ------------------------------------------------- |
-| Project         | 0.4.0                                             |
+| Project         | 0.5.0                                             |
 | Supported OMP   | `^19.2.0` (19.2.0 to below 20.0.0)                |
 | Development SDK | OMP 19.5.1                                        |
 | Verified Tern   | 0.9.35; a minimum Tern version is not established |
@@ -195,7 +195,7 @@ stateDiagram-v2
   Pick --> Input: session chosen
   Pick --> Idle: Esc
   Capture --> Input: recipient known
-  Input --> Idle: Enter, text not empty, comment saved
+  Input --> Idle: Enter, text or images present, comment saved
   Input --> Idle: Esc, empty input, session change
   Collection --> Detail: click on a comment, Enter, “Edit”
   Detail --> Collection: Esc, “Back to list”, deletion
@@ -258,6 +258,8 @@ A saved local file up to 1 MiB gets context lines. After an unambiguous check of
 
 Comment changes save automatically. Esc and the back-to-list action return to the previous file. Deleting a comment selects the next comment of the same file filter. Deleting the last comment of a file removes the file from the navigation. The send-all action exists only in the Comments dialog and sends the whole batch.
 
+Both editors accept multiple images, with or without text. Use the paperclip for the system picker or Ctrl+O for a path on the OMP host. The local paste command targets the open comment field only. Images are stored with the comment, not in the capture or the message draft. A thumbnail opens the Tern viewer; its remove control appears on hover or keyboard selection. The list shows a count, not the thumbnails. An empty comment has neither nonblank text nor images. Leaving an editor cancels its pending imports.
+
 | Element                      | Literal                  |
 | ---------------------------- | ------------------------ |
 | Comments dialog lists        | `list/item`              |
@@ -276,6 +278,9 @@ Comment changes save automatically. Esc and the back-to-list action return to th
 | -------------------- | ------------------------------------- | -------------------------------------------------------------------- |
 | File, terminal, chat | Alt+C                                 | Capture the selection; without a selection, open the Comments dialog |
 | Palette              | “Comment on selection”                | The same, if Alt+C is taken by another binding                       |
+| Both editors         | ⌘+V / Ctrl+Shift+V, Ctrl+V            | Paste a local image or text                                          |
+|                      | Ctrl+O                                | Enter an image path; Enter attaches, Esc cancels                     |
+|                      | Tab / Shift+Tab, Delete               | Select an image, then remove it                                      |
 | Comment field        | Enter                                 | Save and close                                                       |
 |                      | Shift+Enter                           | New line                                                             |
 |                      | Esc                                   | Cancel, even if text has been entered                                |
@@ -309,7 +314,7 @@ The OMP extension rejects a record outside this contract with a stable reason co
 | -------------------------------------------------------------------------- |
 | `invalid-record`, `selection-too-long`, `unknown-source`, `invalid-source` |
 
-One blank line separates entries in the batch.
+One blank line separates entries in the batch. A comment's image markers follow its text on a separate line, numbered across the batch from `[Image #1]`. An image-only comment places its markers directly below the quote. OMP queues the text first, then the image blocks in marker order, in the same message. The snapshot includes all attachments, and an attachment change advances the revision just like an edit to the text.
 
 ````text
 ```luau file="tern/window.luau:10-14"
@@ -348,7 +353,7 @@ The README's Batch format section defines attribute order, source-value cleaning
 
 | Element              | Tern component                                                                                   | Details                                                                                                    |
 | -------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| Comment field        | Untitled overlay, `anchor: center`, role `stencil-highlighter.comment-input`                     | One outer frame; no title, quote, buttons or counter; placeholder “Comment…”                               |
+| Comment field        | Untitled overlay, `anchor: center`, role `stencil-highlighter.comment-input`                     | One outer frame; paperclip, optional thumbnails and placeholder “Comment…”                                 |
 | Capture error        | Tern system notification, `error` tone                                                           | Title and one reason line                                                                                  |
 | Comments badge       | Right-aligned `message` icon button in a keyed widget below the OMP editor                       | Comment counter; tone `muted` with no comments, `neutral` otherwise                                        |
 | Recipient choice     | Tern choice palette                                                                              | “Which session gets the comment?”, or “Open Comments of which session?” without a selection                |
@@ -382,7 +387,9 @@ Rows that name a text size or a pixel height record native measurements from ear
 | Empty-list hint                          | same 32 px row, 18 px line spacing and optical correction as the first source row on the left          |
 | Detail footer label                      | single-line line spacing; the Comments dialog is unchanged                                             |
 | Optical label offset                     | 1 px before UI zoom, for list labels, the Comments dialog title and detail text                        |
-| Cursor height                            | `1em`, tied to the font, not to the terminal line; 20 px at 20 px text instead of the former 25 px     |
+| Cursor height                            | One editor line, including descenders. The text and paperclip share a vertical center.                 |
+| Image tile                               | 84 × 52 design pixels, centered image without cropping. The whole tile opens the viewer.               |
+| Remove image                             | Native small button, 22 × 22 design pixels, inset 4 pixels from the top and right edges.               |
 | Stylesheet                               | `tern/layout.css`; no color or material declarations; font declarations reference only SDK font tokens |
 | Local `!important` rules                 | only the SDK-pinned paddings and negative margins of the action bar; never the button styling          |
 

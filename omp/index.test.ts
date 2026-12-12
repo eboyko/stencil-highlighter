@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type {
@@ -14,7 +14,7 @@ import type {
 } from "@oh-my-pi/pi-coding-agent";
 import type { Accessor, Surface, UiNode } from "@oh-my-pi/pi-tui";
 import type { Reconciler as NativeReconciler } from "@oh-my-pi/pi-tui/native/reconcile";
-import { type CaptureRecord, type CaptureSource, CommentStore } from "./comments";
+import { type BatchMessage, type CaptureRecord, type CaptureSource, CommentStore } from "./comments";
 
 // The SDK reads profile settings during import. Even the loader must see an isolated profile.
 const profile = mkdtempSync(join(tmpdir(), "stencil-highlighter-profile-"));
@@ -31,13 +31,14 @@ afterAll(() => {
 	rmSync(profile, { recursive: true, force: true });
 });
 const { getAgentDir, KeybindingsManager, loadExtensions } = await import("@oh-my-pi/pi-coding-agent");
-const { createRoot, createSurface, isUiNode, nativeRendering, resolveChildren, setNativeRenderingForTest } =
+const { createRoot, createSurface, effect, isUiNode, nativeRendering, resolveChildren, setNativeRenderingForTest } =
 	await import("@oh-my-pi/pi-tui");
 const { bubbleEvent, bubbleKey, keypathOf, pathTo } = await import("@oh-my-pi/pi-tui/dispatch");
 const { Reconciler } = await import("@oh-my-pi/pi-tui/native/reconcile");
 const { createTestTerminal } = await import("@oh-my-pi/pi-tui/testing/terminal");
 const { PLAIN_THEME } = await import("@oh-my-pi/pi-tui/theme/plain");
 
+const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const EXTENSION = "./index.ts";
 const NEIGHBOR = "./fixtures/composer-neighbor.ts";
 const uiHost: ExtensionUiHost = {
@@ -57,7 +58,7 @@ const theme: ExtensionTheme = {
 const keys = KeybindingsManager.inMemory();
 
 type Dialog = { root: UiNode; focused: UiNode; closed: boolean };
-type Sent = { content: string; deliverAs: unknown };
+type Sent = { content: BatchMessage; deliverAs: unknown };
 type Widget = {
 	content: ExtensionWidgetContent;
 	nodes: Accessor<readonly UiNode[]>;
@@ -139,7 +140,7 @@ async function omp(order: readonly string[]) {
 	const sent: Sent[] = [];
 	let admission = Promise.withResolvers<void>();
 	runtime.sendUserMessage = async (content, options) => {
-		sent.push({ content: String(content), deliverAs: options?.deliverAs });
+		sent.push({ content, deliverAs: options?.deliverAs });
 		await admission.promise;
 	};
 
@@ -551,6 +552,95 @@ describe("dialog state", () => {
 	});
 });
 
+async function attach(dialog: Dialog) {
+	const filename = join(profile, "sample image.png");
+	writeFileSync(filename, Buffer.from(pixel, "base64"));
+	press(dialog, "ctrl+o");
+	replaceText(dialog.root, filename);
+	press(dialog, "enter");
+	const { promise, resolve, reject } = Promise.withResolvers<void>();
+	const dispose = createRoot(dispose => {
+		effect(() => {
+			const nodes = descendants([dialog.root]);
+			const error = nodes.find(node => node.props().tone === "error" && node.kind === "text");
+			if (error) reject(new Error(JSON.stringify(error.props())));
+			if (field(dialog.root).key() === "input") resolve();
+		});
+		return dispose;
+	});
+
+	await promise.finally(dispose);
+}
+
+describe("comment images", () => {
+	test("an image-only comment survives editing and reaches the queue with its quote", async () => {
+		const host = await omp([EXTENSION]);
+		const capture = record();
+		await host.trigger("comments.add", capture);
+		const input = host.latest();
+		await attach(input);
+		await attach(input);
+		press(input, "enter");
+		await settle();
+		expect(host.notes()).toMatchObject([{ comment: "", imageCount: 2 }]);
+		await host.trigger("comments.open");
+		const dialog = host.latest();
+		press(dialog, "enter");
+		press(dialog, "tab");
+		press(dialog, "delete");
+		replaceText(dialog.root, "compare");
+		replaceText(dialog.root, "");
+		press(dialog, "escape");
+		expect(host.notes()).toMatchObject([{ comment: "", imageCount: 1 }]);
+		click(dialog.root, "comments.send");
+		await settle();
+		expect(host.sent[0].content).toEqual([
+			{ type: "text", text: expect.stringContaining(JSON.parse(capture).text) },
+			{ type: "image", mimeType: "image/png", data: pixel },
+		]);
+		host.admit();
+		await settle();
+		expect(host.notes()).toEqual([]);
+		await host.shutdown();
+	});
+
+	test("removing the last image preserves replacement text but leaves no empty comment", async () => {
+		const { host, dialog, comments } = await collect([{ kind: "chat" }, { kind: "terminal" }]);
+		press(dialog, "enter");
+		await attach(dialog);
+		expect(comments()[0]).toBe("comment 0");
+		replaceText(dialog.root, "");
+		click(dialog.root, "remove");
+		replaceText(dialog.root, "replacement");
+		press(dialog, "alt+down");
+		await attach(dialog);
+		replaceText(dialog.root, " ");
+		click(dialog.root, "remove");
+		press(dialog, "escape");
+		expect(host.notes()).toMatchObject([{ comment: "replacement", imageCount: 0 }]);
+		await host.shutdown();
+	});
+
+	test("cancelling an image draft and switching during import leave no comment", async () => {
+		const host = await omp([EXTENSION]);
+		const session = host.session();
+		await host.trigger("comments.add", record());
+		await attach(host.latest());
+		press(host.latest(), "escape");
+		await settle();
+		await host.trigger("comments.add", record());
+		const dialog = host.latest();
+		press(dialog, "ctrl+o");
+		replaceText(dialog.root, join(profile, "sample image.png"));
+		press(dialog, "enter");
+		await host.switchTo("session_switch");
+		expect(host.notes(session)).toEqual([]);
+		expect(host.notes()).toEqual([]);
+		expect(host.sent).toEqual([]);
+		await host.shutdown();
+	});
+});
+
 describe("delivery", () => {
 	test("steers an idle agent and queues a follow-up for a busy one", async () => {
 		const { host, dialog } = await collect([{ kind: "terminal" }]);
@@ -600,7 +690,9 @@ describe("delivery", () => {
 		await host.trigger("comments.sources", JSON.stringify([{ pane: 7, title: "Live tab" }]));
 		click(dialog.root, "comments.send");
 		await settle();
-		expect(host.sent[0]?.content.split("\n")[0]).toBe('```text chat="Live tab"');
+		const message = host.sent[0]?.content;
+		if (typeof message !== "string") throw new Error("Expected a text message");
+		expect(message.split("\n")[0]).toBe('```text chat="Live tab"');
 		host.admit();
 		await settle();
 	});

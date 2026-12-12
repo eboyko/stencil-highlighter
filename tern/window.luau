@@ -510,6 +510,56 @@ local function run(cx: WindowCx)
 	end
 end
 
+-- OMP's enhanced paste rejects images in custom overlays. Forward the clipboard key only
+-- to an opted-in local editor in the top sheet. All other pastes stay with Tern.
+local function pasteComment(cx: WindowCx): boolean
+	local pane = cx.session:focused()
+	if not pane then
+		return false
+	end
+
+	local ok, tree = pcall(function()
+		return cx.session:surface(pane, { as = "table", root = "layer", nodes = LAYER_NODES, max_chars = 1 })
+	end)
+	if not ok or type(tree) ~= "table" or not tree.surface or tree.surface.role ~= "omp.session" then
+		return false
+	end
+
+	-- Tern returns a requested subtree under main even when its root is layer.
+	local root = tree.layer or tree.main
+	local layers = root and root.c
+	local top = layers and layers[#layers]
+	if not top or not top.p then
+		return false
+	end
+
+	local role = top.p.role
+	if role ~= "stencil-highlighter.comment-input" and role ~= "omp.overlay.comments-detail" then
+		return false
+	end
+
+	local function acceptsPaste(node): boolean
+		if node.k == "editor" and node.p and node.p.role == "stencil-highlighter.local-comment" then
+			return true
+		end
+
+		for _, child in ipairs(node.c or {}) do
+			if acceptsPaste(child) then
+				return true
+			end
+		end
+
+		return false
+	end
+
+	if not acceptsPaste(top) then
+		return false
+	end
+
+	cx:run(pane, "\x16")
+	return true
+end
+
 local function rememberFocus(cx: WindowCx, paneId: number, tab: number)
 	local pane = cx.session:pane(paneId)
 	if pane and not pane.parked and pane.exited == nil and dockSurface(cx, paneId) then
@@ -518,6 +568,13 @@ local function rememberFocus(cx: WindowCx, paneId: number, tab: number)
 end
 
 tern.timer(0, watchTitles)
+tern.override("paste", pasteComment)
+
+-- The native macOS paste shortcut bypasses command overrides unless the physical key
+-- resolves to the Paste command through the keymap first.
+if tern.runtime.os == "macos" then
+	tern.bind("cmd+key_v", "paste")
+end
 
 -- Module-level registration also runs when the plugin is reloaded in an existing window.
 -- Some keyboard events report only the layout character. U+0441 is Cyrillic small es.

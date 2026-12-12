@@ -2,8 +2,8 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@oh-my-pi/pi-coding-agent";
 import { signal, type UiHandlers, UiNode } from "@oh-my-pi/pi-tui";
-import { CommentStore, parseCapture } from "./comments";
-import { type CollectionView, collectionView, commentInput } from "./views";
+import { type BatchMessage, CommentStore, parseCapture } from "./comments";
+import { type CollectionView, type CommentDraft, collectionView, commentInput } from "./views";
 
 const REPEAT = "Finish the current comment: Enter saves, Esc cancels";
 const SESSION_CHANGED = "The session changed. Open Comments in the original session and send again";
@@ -95,7 +95,7 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 
 			active = dialog;
 			if (capture) {
-				const comment = await ctx.ui.custom<string | undefined>(
+				const draft = await ctx.ui.custom<CommentDraft | undefined>(
 					(_ui, _theme, _keys, done) => commentInput(done, dialog.abort.signal),
 					{
 						overlay: true,
@@ -104,9 +104,11 @@ export default function stencilHighlighter(pi: ExtensionAPI): void {
 				);
 
 				const current = generation === epoch && session === currentSession();
-				if (current && storage().accept(session, capture, comment)) titles.live.add(capture.id);
+				if (current && draft && storage().accept(session, capture, draft.text, draft.images)) {
+					titles.live.add(capture.id);
+				}
 			} else {
-				const send = (message: string) => {
+				const send = (message: BatchMessage) => {
 					if (generation !== epoch || session !== currentSession())
 						return Promise.reject(new Error(SESSION_CHANGED));
 					// Explicit delivery resolves on enqueue; the default idle path awaits the entire agent turn.

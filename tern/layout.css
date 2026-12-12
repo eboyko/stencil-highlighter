@@ -21,7 +21,76 @@
 
 [data-role='stencil-highlighter.comment-input'] .sf-editor,
 [data-role='omp.overlay.comments-detail'] .sf-editor {
-	padding: 9px 12px 7px;
+	padding: 7px 12px;
+	align-items: center;
+}
+
+/* The SDK anchors editor actions to the bottom, even beside a single line of text. */
+[data-role='stencil-highlighter.comment-input'] .sf-in-end,
+[data-role='omp.overlay.comments-detail'] .sf-in-end {
+	align-self: center;
+	margin-top: 0;
+	margin-bottom: 0;
+}
+
+/* Reserve one strip inside the editor's native focus ring without changing the text scroll box. */
+[data-role='stencil-highlighter.comment-input'] [data-role='omp.field'],
+[data-role='omp.overlay.comments-detail'] [data-role='omp.field'] {
+	--stencil-highlighter-tile-width: 84px;
+	--stencil-highlighter-tile-height: 52px;
+	--stencil-highlighter-strip: calc(var(--stencil-highlighter-tile-height) + 12px);
+}
+
+[data-role='stencil-highlighter.comment-input'] .sf-editor:has(+ [data-role='stencil-highlighter.images']),
+[data-role='omp.overlay.comments-detail'] .sf-editor:has(+ [data-role='stencil-highlighter.images']) {
+	padding-bottom: calc(7px + var(--stencil-highlighter-strip));
+}
+
+[data-role='stencil-highlighter.images'] {
+	position: relative;
+	height: var(--stencil-highlighter-strip);
+	margin-top: calc(-1 * var(--stencil-highlighter-strip));
+	padding: 0 12px 9px;
+	overflow-x: auto;
+}
+
+/* The tile owns the layout. Neither the raster's aspect ratio nor the terminal grid sets its height. */
+[data-role='stencil-highlighter.images'] > .sf-image {
+	position: relative;
+	flex: 0 0 var(--stencil-highlighter-tile-width);
+	min-width: var(--stencil-highlighter-tile-width);
+	height: var(--stencil-highlighter-tile-height);
+	min-height: var(--stencil-highlighter-tile-height);
+	overflow: visible;
+}
+
+/* Keep the SDK hairline inside the tile even when UI zoom rounds the two edges differently. */
+[data-role='stencil-highlighter.images'] .sf-img-frame {
+	position: absolute;
+	inset: 2px;
+	min-width: calc(100% - 4px);
+	max-width: calc(100% - 4px);
+	min-height: calc(100% - 4px);
+	max-height: calc(100% - 4px);
+	object-fit: contain;
+}
+
+[data-role='stencil-highlighter.images'] .sf-img-over {
+	inset: 0;
+}
+
+/* Only the corner button owns clicks. The rest of the tile opens the viewer. */
+[data-role='stencil-highlighter.images'] :has(> [data-role='stencil-highlighter.remove-image']) {
+	padding: 4px 4px 0 0;
+	pointer-events: none;
+}
+
+[data-role='stencil-highlighter.remove-image'] {
+	pointer-events: auto;
+}
+
+[data-role='stencil-highlighter.thumbnail']:not(:hover) [data-role='stencil-highlighter.remove-image'] {
+	visibility: hidden;
 }
 
 /* Keep the code fill concentric with the native ring, including the preview button. */
@@ -59,11 +128,12 @@
 	top: var(--stencil-highlighter-optical-offset);
 }
 
-/* Caret size follows the field's font, independently of the terminal grid's line height. */
+/* Match the editor's line box, including the space below the baseline. */
 [data-role='stencil-highlighter.comment-input'] .sf-caret,
 [data-role='omp.overlay.comments-detail'] .sf-caret {
-	height: 1em;
-	transform: translateY(0.15em);
+	height: 1lh;
+	vertical-align: top;
+	transform: none;
 }
 
 [data-role='stencil-highlighter.detail.source'] .sf-ln,
