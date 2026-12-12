@@ -10,6 +10,8 @@ This project follows Semantic Versioning. The OMP package and the Tern plugin al
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
 ### Added
 
 - Paste screenshots or choose images when writing or editing a comment. Save one or more images even without text. Open a thumbnail to enlarge it, or remove it with the corner button or keyboard.
