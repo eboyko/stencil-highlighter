@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import "./fixtures/profile";
 import { ImageError, type ImageErrorCode, readImage } from "./image-input";
 
 const directory = mkdtempSync(join(tmpdir(), "stencil-highlighter-image-"));

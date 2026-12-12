@@ -1,6 +1,5 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type {
 	ExtensionCommandContext,
@@ -16,20 +15,8 @@ import type { Accessor, Surface, UiNode } from "@oh-my-pi/pi-tui";
 import type { Reconciler as NativeReconciler } from "@oh-my-pi/pi-tui/native/reconcile";
 import { type BatchMessage, type CaptureRecord, type CaptureSource, CommentStore } from "./comments";
 
-// The SDK reads profile settings during import. Even the loader must see an isolated profile.
-const profile = mkdtempSync(join(tmpdir(), "stencil-highlighter-profile-"));
-// Named profiles override PI_CODING_AGENT_DIR; the default profile honors it.
-const originalProfile = process.env.OMP_PROFILE;
-const originalDirectory = process.env.PI_CODING_AGENT_DIR;
-process.env.OMP_PROFILE = "default";
-process.env.PI_CODING_AGENT_DIR = profile;
-afterAll(() => {
-	if (originalProfile === undefined) delete process.env.OMP_PROFILE;
-	else process.env.OMP_PROFILE = originalProfile;
-	if (originalDirectory === undefined) delete process.env.PI_CODING_AGENT_DIR;
-	else process.env.PI_CODING_AGENT_DIR = originalDirectory;
-	rmSync(profile, { recursive: true, force: true });
-});
+import { profile } from "./fixtures/profile";
+
 const { getAgentDir, KeybindingsManager, loadExtensions } = await import("@oh-my-pi/pi-coding-agent");
 const { createRoot, createSurface, effect, isUiNode, nativeRendering, resolveChildren, setNativeRenderingForTest } =
 	await import("@oh-my-pi/pi-tui");
