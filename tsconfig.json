@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": ["bun"]
   },
-  "include": ["omp/**/*.ts"]
+  "include": ["omp/**/*.ts", "scripts/**/*.ts"]
 }

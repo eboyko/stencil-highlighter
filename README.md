@@ -1,6 +1,6 @@
 # Stencil Highlighter
 
-Stencil Highlighter collects comments on text selected in Tern and sends them to an OMP agent as one message. It is one feature in two parts. Both parts share version 0.6.0.
+Stencil Highlighter collects comments on text selected in Tern and sends them to an OMP agent as one message. The Tern plugin and the OMP extension share one release version.
 
 | Part               | Directory | Install on                              | Responsibility                                                       |
 | ------------------ | --------- | --------------------------------------- | -------------------------------------------------------------------- |
@@ -512,6 +512,12 @@ The Comments card and its outside-click target are separate overlays. OMP moves 
 ## Checks
 
 The prior 0.3.0 migration pass recorded 15 passing focused OMP tests, a passing type check and passing formatter checks. In a disposable profile, a real native Tern test selected file bytes 0–9 with Alt+C, saved a comment, verified the original source path and exact quote in the database, and opened the list and detail view. Outside-click close was not confirmed. These are prior results, not checks of the subsequent review fixes. The specification separates this pass from older verification records.
+
+### Releases
+
+Keep changes under Unreleased until release day. Leave both versions at the last release tag. The lint check compares both manifests and the published changelog with the latest release tag on the current branch. Fetch tags before running the checks.
+
+For one release, run `bun run release:prepare minor` for new features, `patch` for fixes only or `major` for breaking changes. Review and commit both manifests and the dated changelog together. Sign the matching release tag separately. Preparing a release neither tags nor publishes it.
 
 ### OMP extension
 

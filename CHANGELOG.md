@@ -10,18 +10,11 @@ This project follows Semantic Versioning. The OMP package and the Tern plugin al
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-12
-
-### Added
-
-- Turn on Include comments beside the count to send the session's comments before your next message, or by themselves from an empty field. The choice stays on for that session until you turn it off.
-
-## [0.5.0] - 2026-12-12
-
 ### Added
 
 - Paste screenshots or choose images when writing or editing a comment. Save one or more images even without text. Open a thumbnail to enlarge it, or remove it with the corner button or keyboard.
 - See image counts in Comments. Send images with their comments in one message, with numbered references after each comment.
+- Turn on Include comments beside the count to send the session's comments before your next message, or by themselves from an empty field. The choice stays on for that session until you turn it off.
 
 ### Fixed
 

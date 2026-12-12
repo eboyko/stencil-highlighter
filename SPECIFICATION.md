@@ -2,7 +2,7 @@
 
 | Item            | Version or status                                 |
 | --------------- | ------------------------------------------------- |
-| Project         | 0.6.0                                             |
+| Project         | Shared SemVer release for both parts              |
 | Supported OMP   | `^19.2.0` (19.2.0 to below 20.0.0)                |
 | Development SDK | OMP 19.5.1                                        |
 | Verified Tern   | 0.9.35; a minimum Tern version is not established |
