@@ -4,9 +4,10 @@ local captureFile = require("./file-selection")
 local selectionSource = require("./selection-source")
 
 local MAX_CHARS = 64000
--- Comments button discovery needs node ids and props only, never text: keep UI-thread reads small.
-local DOCK_NODES = 500
-local LAYER_NODES = 5000
+-- Surface reads need node ids and props only, never text. The cap is the SDK maximum: the dock
+-- holds a tray card for every subagent and job before the Comments button, so a busy session
+-- passes 500 nodes, and a smaller cap cuts off the button first.
+local SURFACE_NODES = 5000
 -- A pane without a Comments button is read again after this long, or as soon as its state changes.
 local MISS_RETRY_MS = 10000
 
@@ -18,7 +19,7 @@ local missedPanes: { [number]: { state: string, at: number } } = {}
 
 local function dockSurface(cx: WindowCx, pane: number): SurfaceTree?
 	local ok, tree = pcall(function()
-		return cx.session:surface(pane, { as = "table", root = "dock", nodes = DOCK_NODES, max_chars = 1 })
+		return cx.session:surface(pane, { as = "table", root = "dock", nodes = SURFACE_NODES, max_chars = 1 })
 	end)
 	if not ok or type(tree) ~= "table" or type(tree.surface) ~= "table" then
 		return nil
@@ -158,7 +159,7 @@ local function commentInputOpen(cx: WindowCx, tab: number): boolean
 			local ok, tree = pcall(function()
 				return cx.session:surface(
 					pane.pane,
-					{ as = "table", root = "layer", nodes = LAYER_NODES, max_chars = 1 }
+					{ as = "table", root = "layer", nodes = SURFACE_NODES, max_chars = 1 }
 				)
 			end)
 
@@ -519,7 +520,7 @@ local function pasteComment(cx: WindowCx): boolean
 	end
 
 	local ok, tree = pcall(function()
-		return cx.session:surface(pane, { as = "table", root = "layer", nodes = LAYER_NODES, max_chars = 1 })
+		return cx.session:surface(pane, { as = "table", root = "layer", nodes = SURFACE_NODES, max_chars = 1 })
 	end)
 	if not ok or type(tree) ~= "table" or not tree.surface or tree.surface.role ~= "omp.session" then
 		return false

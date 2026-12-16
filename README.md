@@ -218,7 +218,7 @@ A pane whose surface has no Comments button, such as a plain shell, is read agai
 | Item                      | Value      |
 | ------------------------- | ---------- |
 | Reused surface id         | `s:1`      |
-| Surface read limit        | 500 nodes  |
+| Surface read limit        | 5000 nodes |
 | Retry interval for a miss | 10 seconds |
 
 ### Sending

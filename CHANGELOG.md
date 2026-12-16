@@ -10,6 +10,10 @@ This project follows Semantic Versioning. The OMP package and the Tern plugin al
 
 ## [Unreleased]
 
+### Fixed
+
+- Find the Comments button in sessions with many subagents or background jobs. Alt+C no longer reports that the extension is not found there.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added
